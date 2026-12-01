@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
+import { varchar } from '../database/varchar.ts';
 
 import {
   lockProductCategories,
@@ -20,17 +20,12 @@ import {
   ProductDomainError,
 } from './product-mutation.ts';
 
-function varchar<N extends number>(value: string, maxLength: N): Varchar<N> {
-  if (value.length > maxLength)
-    throw new Error(`Value exceeds varchar(${maxLength}).`);
-  return value as Varchar<N>;
-}
-
 type UpdateProductInput = ProductMutationInput & {
   id: string;
+  /** Legacy callers may pass this; existing product URLs remain immutable. */
   changeSlug?: boolean;
   expectedUpdatedAt?: string;
-  image?: StoredProductImage;
+  image?: StoredProductImage | null;
 };
 
 export async function updateProduct(
@@ -89,7 +84,10 @@ export async function updateProduct(
         'Podaci proizvoda nisu validni.',
         parsed.error.issues,
       );
-    if (parsed.data.isActive && !(input.image?.url ?? current.imageUrl))
+    if (
+      parsed.data.isActive &&
+      !(input.image === undefined ? current.imageUrl : input.image?.url)
+    )
       throw new ProductDomainError(
         'IMAGE_REQUIRED',
         'Aktivan proizvod mora imati sliku.',
@@ -126,12 +124,12 @@ export async function updateProduct(
         allergenInfo: parsed.data.allergenInfo
           ? varchar(parsed.data.allergenInfo, 500)
           : null,
-        ...(input.image
+        ...(input.image !== undefined
           ? {
-              imageUrl: input.image.url,
-              imagePathname: input.image.pathname,
-              imageWidth: input.image.width,
-              imageHeight: input.image.height,
+              imageUrl: input.image?.url ?? null,
+              imagePathname: input.image?.pathname ?? null,
+              imageWidth: input.image?.width ?? null,
+              imageHeight: input.image?.height ?? null,
             }
           : {}),
         isActive: parsed.data.isActive,
@@ -154,7 +152,8 @@ export async function updateProduct(
     return {
       id: current.id,
       slug: current.slug,
-      oldImagePathname: input.image ? current.imagePathname : null,
+      oldImagePathname:
+        input.image !== undefined ? current.imagePathname : null,
     };
   });
 }

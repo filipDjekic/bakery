@@ -1,6 +1,7 @@
 import 'server-only';
 import { db, type DatabaseTransaction } from '../../prisma/db.ts';
 import { z } from 'zod';
+import { nextVersionTimestamp } from '../../lib/version.ts';
 
 // Accept both canonical browser ISO versions and PostgreSQL timestamptz strings.
 export const catalogVersionSchema = z
@@ -23,5 +24,5 @@ export async function lockProductCategories(
 }
 
 export function nextCatalogVersion(previous: string) {
-  return new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
+  return nextVersionTimestamp(previous);
 }

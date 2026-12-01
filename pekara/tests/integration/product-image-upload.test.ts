@@ -19,8 +19,8 @@ test('uploads a valid image under a server-generated product pathname', async ()
   const storage: BlobStorage = {
     async upload(pathname, bytes, contentType) {
       receivedPath = pathname;
-      assert.equal(contentType, 'image/png');
-      assert.deepEqual(Buffer.from(bytes), png);
+      assert.equal(contentType, 'image/webp');
+      assert.equal(Buffer.from(bytes).toString('ascii', 8, 12), 'WEBP');
       return { pathname, url: `https://blob.example/${pathname}` };
     },
     async delete() {},
@@ -29,7 +29,7 @@ test('uploads a valid image under a server-generated product pathname', async ()
     authorize: async () => ({ role: 'ADMIN' }),
     storage,
   });
-  assert.match(receivedPath, /^products\/[0-9a-f-]+\.png$/);
+  assert.match(receivedPath, /^products\/[0-9a-f-]+\.webp$/);
   assert.equal(receivedPath.includes('evil'), false);
   assert.equal(result.width, 1);
   assert.equal(result.height, 1);
@@ -59,7 +59,7 @@ test('rejects MIME spoofing, corrupt files and oversized images before storage',
   );
   await assert.rejects(
     () =>
-      storeProductImage(file(new Uint8Array(3 * 1024 * 1024 + 1)), {
+      storeProductImage(file(new Uint8Array(10 * 1024 * 1024 + 1)), {
         authorize,
         storage,
       }),

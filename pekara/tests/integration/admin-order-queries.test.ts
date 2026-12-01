@@ -203,6 +203,8 @@ test('invalid filters normalize safely and an empty result remains page one', as
     pageSize: ADMIN_ORDERS_PAGE_SIZE,
     totalItems: 0,
     totalPages: 1,
+    hasPreviousPage: false,
+    hasNextPage: false,
   });
 });
 

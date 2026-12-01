@@ -9,6 +9,24 @@ const draft = {
 };
 afterEach(() => vi.restoreAllMocks());
 describe('checkout transport recovery', () => {
+  it.each([
+    ['FUTURE_SERVER_CODE', 409],
+    ['DATABASE_ERROR', 503],
+    ['PRICE_CHANGED', 502],
+  ])('keeps ambiguous %s/%s responses recoverable', async (code, status) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json(
+        {
+          requestId: 'T',
+          error: { code, message: 'Uncertain outcome' },
+        },
+        { status },
+      ),
+    );
+    await expect(createOrderRequest(draft)).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
+  });
   it('keeps the same payload and idempotency key after an ambiguous network failure', async () => {
     const confirmation = {
       orderId: crypto.randomUUID(),

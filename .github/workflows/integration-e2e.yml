@@ -16,9 +16,9 @@ env:
   APP_URL: http://127.0.0.1:3000
   BETTER_AUTH_SECRET: ci-only-auth-secret-with-at-least-32-characters
   RATE_LIMIT_HMAC_SECRET: ci-only-rate-limit-secret-with-at-least-32-characters
-  ALLOW_INTEGRATION_DB_RESET: "true"
+  ALLOW_INTEGRATION_DB_RESET: 'true'
   TRUSTED_PROXY_MODE: local
-  EMAIL_ENABLED: "false"
+  EMAIL_ENABLED: 'false'
   SENTRY_ENVIRONMENT: ci
   NEXT_PUBLIC_SENTRY_ENVIRONMENT: ci
 

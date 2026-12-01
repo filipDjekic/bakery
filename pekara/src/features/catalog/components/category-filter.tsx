@@ -1,4 +1,8 @@
+'use client';
 import Link from 'next/link';
+import { useEffect, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { Select } from '@/components/ui/input';
 
 import type { CatalogCategoryFilterOption } from '@/server/queries/catalog';
 
@@ -25,6 +29,28 @@ export function CategoryFilter({
   query = '',
   sort = 'default',
 }: CategoryFilterProps) {
+  const router = useRouter();
+  const container = useRef<HTMLElement>(null);
+  const links = useRef<HTMLUListElement>(null);
+  const [compact, setCompact] = useState(categories.length > 10);
+  const [pending, startTransition] = useTransition();
+  useEffect(() => {
+    const element = container.current;
+    if (!element || !links.current) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      setCompact(
+        categories.length > 10 ||
+          (width < 640 && links.current!.scrollWidth > width),
+      );
+    };
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => observer.disconnect();
+  }, [categories]);
   const href = (category?: string) => {
     const params = new URLSearchParams();
     if (category) params.set('category', category);
@@ -37,15 +63,49 @@ export function CategoryFilter({
   }
 
   return (
-    <nav aria-label="Filtriranje proizvoda po kategoriji">
-      <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+    <nav
+      ref={container}
+      aria-label="Filtriranje proizvoda po kategoriji"
+      className="relative max-w-full min-w-0"
+      aria-busy={pending}
+    >
+      {compact ? (
+        <label className="block space-y-1 text-sm font-semibold">
+          Kategorija
+          <Select
+            aria-label="Kategorija proizvoda"
+            value={selectedCategorySlug ?? ''}
+            disabled={pending}
+            onChange={(event) =>
+              startTransition(() =>
+                router.push(href(event.target.value || undefined), {
+                  scroll: false,
+                }),
+              )
+            }
+          >
+            <option value="">Sve kategorije</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.slug}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      ) : null}
+      <ul
+        ref={links}
+        aria-hidden={compact || undefined}
+        className={`flex max-w-full gap-2 overflow-x-auto pb-2 ${compact ? 'pointer-events-none invisible absolute inset-x-0 top-0' : ''}`}
+      >
         <li>
           <Link
             href={href()}
+            tabIndex={compact ? -1 : undefined}
             aria-current={selectedCategorySlug === null ? 'page' : undefined}
             className={filterLinkClass(selectedCategorySlug === null)}
           >
-            Sve
+            Sve kategorije
           </Link>
         </li>
 
@@ -56,6 +116,7 @@ export function CategoryFilter({
             <li key={category.id}>
               <Link
                 href={href(category.slug)}
+                tabIndex={compact ? -1 : undefined}
                 aria-current={isSelected ? 'page' : undefined}
                 className={filterLinkClass(isSelected)}
               >

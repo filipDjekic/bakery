@@ -8,7 +8,7 @@ export function safeOrderReturn(value: string | undefined): string {
   if (!['/admin/orders', '/admin'].includes(url.pathname))
     return '/admin/orders?view=all';
   const params = new URLSearchParams();
-  for (const key of ['view', 'page', 'status', 'from', 'to', 'q']) {
+  for (const key of ['view', 'page', 'pageSize', 'status', 'from', 'to', 'q']) {
     const entry = url.searchParams.get(key);
     if (entry) params.set(key, entry.slice(0, key === 'q' ? 120 : 40));
   }

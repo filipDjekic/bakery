@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import Link from 'next/link';
 import { EmptyState } from '@/components/ui/empty-state';
-import { ListPagination } from '@/components/ui/list-pagination';
+import { AdminPagination } from '@/components/ui/admin-pagination';
 import { OrderPrice } from '@/features/orders/components/order-price';
 import type { ActiveAdminOrdersResult } from '@/server/queries/admin-orders';
 import { formatPickupCountdown, formatPickupDayTime } from '../lib/order-time';
@@ -88,10 +88,18 @@ export function ActiveOrderQueue({
           })}
         </ol>
       )}
-      <ListPagination
+      <AdminPagination
         pathname={pathname}
         filters={filters}
-        pagination={{ page, pageSize: 10, totalPages, totalItems }}
+        pageSizeSelector={false}
+        pagination={{
+          page,
+          pageSize: 10,
+          hasPreviousPage: page > 1,
+          hasNextPage: page < totalPages,
+          totalPages,
+          totalItems,
+        }}
       />
     </section>
   );

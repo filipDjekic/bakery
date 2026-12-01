@@ -1,18 +1,13 @@
+import { isUniqueConstraintError } from '../database/constraint-error.ts';
 import 'server-only';
 
-import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
+import { varchar } from '../database/varchar.ts';
 
 import { db, type DatabaseTransaction } from '../../prisma/db.ts';
 import type { OrderConfirmationDto } from '../../types/order.ts';
 
-export type OrderItemSnapshot = {
-  productId: string;
-  productName: string;
-  unitLabel?: string | null;
-  unitPriceMinor: number;
-  quantity: number;
-  subtotalMinor: number;
-};
+import type { OrderItemSnapshot } from '../../types/order.ts';
+export type { OrderItemSnapshot } from '../../types/order.ts';
 
 export type PersistOrderInput = {
   orderNumber: string;
@@ -27,14 +22,6 @@ export type PersistOrderInput = {
   totalMinor: number;
   items: OrderItemSnapshot[];
 };
-
-function varchar<N extends number>(value: string, maxLength: N): Varchar<N> {
-  if (value.length > maxLength) {
-    throw new Error(`Value exceeds varchar(${maxLength}).`);
-  }
-
-  return value as Varchar<N>;
-}
 
 function toConfirmation(order: {
   id: string;
@@ -135,19 +122,10 @@ export async function persistOrder(
   return transaction ? persist(transaction) : db.transaction(persist);
 }
 
-function hasConstraint(error: unknown, constraintName: string): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  const cause = error.cause as { code?: unknown } | undefined;
-  return cause?.code === '23505' && error.message.includes(constraintName);
-}
-
 export function isIdempotencyKeyConflict(error: unknown): boolean {
-  return hasConstraint(error, 'order_idempotencyKey_key');
+  return isUniqueConstraintError(error, 'order_idempotencyKey_key');
 }
 
 export function isOrderNumberConflict(error: unknown): boolean {
-  return hasConstraint(error, 'order_orderNumber_key');
+  return isUniqueConstraintError(error, 'order_orderNumber_key');
 }

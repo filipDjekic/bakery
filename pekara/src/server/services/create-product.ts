@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
+import { varchar } from '../database/varchar.ts';
 
 import { slugCandidate } from '../../lib/slug.ts';
 
@@ -20,12 +20,6 @@ import {
   isProductSlugConflict,
   ProductDomainError,
 } from './product-mutation.ts';
-
-function varchar<N extends number>(value: string, maxLength: N): Varchar<N> {
-  if (value.length > maxLength)
-    throw new Error(`Value exceeds varchar(${maxLength}).`);
-  return value as Varchar<N>;
-}
 
 type CreateProductInput = ProductMutationInput & {
   image: StoredProductImage | null;

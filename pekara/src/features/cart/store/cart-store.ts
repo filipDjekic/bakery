@@ -6,7 +6,6 @@ import { persist } from 'zustand/middleware';
 
 import { CART_LIMITS } from '../../../config/limits.ts';
 import type {
-  AddCartItemInput,
   CartActionResult,
   CartItem,
   CartState,
@@ -17,6 +16,13 @@ import {
   CART_STORAGE_VERSION,
   cartStorage,
 } from './cart-storage.ts';
+
+import {
+  isValidAddItem,
+  isValidCartPrice,
+  isValidCartItems,
+  sameSaleUnit,
+} from '../lib/cart-validation.ts';
 
 const SUCCESS: CartActionResult = { ok: true };
 
@@ -31,22 +37,6 @@ function failure(
 
 function totalQuantity(items: CartItem[]): number {
   return items.reduce((total, item) => total + item.quantity, 0);
-}
-
-function isValidAddItem(item: AddCartItemInput): boolean {
-  return (
-    item.productId.length > 0 &&
-    item.name.length > 0 &&
-    (item.unitLabel == null ||
-      (typeof item.unitLabel === 'string' &&
-        item.unitLabel.length > 0 &&
-        item.unitLabel.length <= 40)) &&
-    (item.imageUrl === null || typeof item.imageUrl === 'string') &&
-    Number.isSafeInteger(item.displayPriceMinor) &&
-    item.displayPriceMinor >= 0 &&
-    item.displayPriceMinor <=
-      Number.MAX_SAFE_INTEGER / CART_LIMITS.maxItemQuantity
-  );
 }
 
 function validateQuantity(quantity: number): CartActionResult | undefined {
@@ -78,6 +68,12 @@ export const useCartStore = create<CartState>()(
         const existingItem = items.find(
           (cartItem) => cartItem.productId === item.productId,
         );
+        if (existingItem && !sameSaleUnit(existingItem, item)) {
+          toast.warning(
+            'Jedinica prodaje je promenjena. Uklonite proizvod iz korpe i dodajte ga ponovo.',
+          );
+          return { ok: false, reason: 'INVALID_ITEM' };
+        }
         const nextItemQuantity = (existingItem?.quantity ?? 0) + quantity;
 
         if (nextItemQuantity > CART_LIMITS.maxItemQuantity) {
@@ -92,19 +88,19 @@ export const useCartStore = create<CartState>()(
           return failure('TOTAL_QUANTITY_LIMIT');
         }
 
-        set({
-          items: existingItem
-            ? items.map((cartItem) =>
-                cartItem.productId === item.productId
-                  ? {
-                      ...cartItem,
-                      ...item,
-                      quantity: nextItemQuantity,
-                    }
-                  : cartItem,
-              )
-            : [...items, { ...item, quantity }],
-        });
+        const nextItems = existingItem
+          ? items.map((cartItem) =>
+              cartItem.productId === item.productId
+                ? {
+                    ...cartItem,
+                    ...item,
+                    quantity: nextItemQuantity,
+                  }
+                : cartItem,
+            )
+          : [...items, { ...item, quantity, lineId: crypto.randomUUID() }];
+        if (!isValidCartItems(nextItems)) return failure('INVALID_ITEM');
+        set({ items: nextItems });
 
         toast.success(`${item.name} je dodat u korpu.`);
         return SUCCESS;
@@ -142,13 +138,13 @@ export const useCartStore = create<CartState>()(
           return failure('TOTAL_QUANTITY_LIMIT');
         }
 
-        set({
-          items: items.map((cartItem) =>
-            cartItem.productId === productId
-              ? { ...cartItem, quantity }
-              : cartItem,
-          ),
-        });
+        const nextItems = items.map((cartItem) =>
+          cartItem.productId === productId
+            ? { ...cartItem, quantity }
+            : cartItem,
+        );
+        if (!isValidCartItems(nextItems)) return failure('INVALID_ITEM');
+        set({ items: nextItems });
         return SUCCESS;
       },
 
@@ -171,20 +167,18 @@ export const useCartStore = create<CartState>()(
       },
 
       updateItemPrice(productId, displayPriceMinor) {
-        if (!Number.isSafeInteger(displayPriceMinor) || displayPriceMinor < 0) {
+        if (!isValidCartPrice(displayPriceMinor)) {
           return failure('INVALID_ITEM');
         }
         const { items } = get();
         if (!items.some((item) => item.productId === productId)) {
           return failure('ITEM_NOT_FOUND');
         }
-        set({
-          items: items.map((item) =>
-            item.productId === productId
-              ? { ...item, displayPriceMinor }
-              : item,
-          ),
-        });
+        const nextItems = items.map((item) =>
+          item.productId === productId ? { ...item, displayPriceMinor } : item,
+        );
+        if (!isValidCartItems(nextItems)) return failure('INVALID_ITEM');
+        set({ items: nextItems });
         return SUCCESS;
       },
 
@@ -202,6 +196,8 @@ export const useCartStore = create<CartState>()(
             // An edited line is retained for review; never clear a newer cart.
             if (
               item.displayPriceMinor !== sent.displayPriceMinor ||
+              item.lineId !== sent.lineId ||
+              !sameSaleUnit(item, sent) ||
               item.quantity < sent.quantity
             )
               return [item];

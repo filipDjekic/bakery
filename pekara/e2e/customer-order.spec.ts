@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/db.ts';
+import { DateTime } from 'luxon';
 
 test('customer completes catalog, cart, checkout and confirmation flow', async ({
   page,
@@ -17,9 +18,21 @@ test('customer completes catalog, cart, checkout and confirmation flow', async (
   await page.getByRole('link', { name: /nastavi|poru/i }).click();
   await page.getByLabel('Ime i prezime').fill('E2E Kupac');
   await page.getByLabel('Telefon').fill('064 123 4567');
+  const tomorrow = DateTime.now()
+    .setZone('Europe/Belgrade')
+    .plus({ days: 1 })
+    .toISODate();
+  const response = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === '/api/pickup-slots' &&
+      url.searchParams.get('date') === tomorrow
+    );
+  });
   await page.getByRole('button', { name: /Sutra/ }).click();
+  expect((await response).status()).toBe(200);
   const slots = page
-    .getByRole('group', { name: 'Termin preuzimanja' })
+    .getByRole('group', { name: /Termin preuzimanja/ })
     .getByRole('button', { name: /^\d{2}:\d{2}$/ });
   await expect(slots.first()).toBeVisible();
   await slots.first().click();

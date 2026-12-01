@@ -55,6 +55,115 @@ test('cart preserves supported sale units and rejects malformed sale-unit metada
   );
 });
 
+test('changed sale units cannot silently merge quantities, but null and komad remain equivalent', () => {
+  const store = useCartStore.getState();
+  store.addItem({ ...product(1), unitLabel: 'kg' }, 2);
+  assert.deepEqual(store.addItem({ ...product(1), unitLabel: 'gram' }), {
+    ok: false,
+    reason: 'INVALID_ITEM',
+  });
+  assert.equal(useCartStore.getState().items[0]?.quantity, 2);
+  assert.equal(useCartStore.getState().items[0]?.unitLabel, 'kg');
+  store.addItem(product(2));
+  assert.equal(store.addItem({ ...product(2), unitLabel: 'komad' }).ok, true);
+  assert.equal(useCartStore.getState().items[1]?.quantity, 2);
+});
+
+test('confirmation preserves a re-added line whose sale unit changed during submission', () => {
+  const store = useCartStore.getState();
+  store.addItem({ ...product(1), unitLabel: 'kg' });
+  const submitted = useCartStore.getState().items.map((item) => ({ ...item }));
+  store.removeItem('product-1');
+  store.addItem({ ...product(1), unitLabel: 'gram' });
+  store.consumeSubmitted(submitted);
+  assert.equal(useCartStore.getState().items[0]?.unitLabel, 'gram');
+  assert.equal(useCartStore.getState().items[0]?.quantity, 1);
+});
+
+test('confirmation preserves identical products removed and re-added during submission, including after persistence', async () => {
+  const store = useCartStore.getState();
+  store.addItem(product(1), 2);
+  const submitted = useCartStore.getState().items.map((item) => ({ ...item }));
+  store.removeItem('product-1');
+  store.addItem(product(1), 2);
+  const readded = useCartStore.getState().items;
+  assert.notEqual(readded[0]?.lineId, submitted[0]?.lineId);
+  let raw: string | null = null;
+  const storage = createCartStorage(() => ({
+    getItem: () => raw,
+    setItem: (_key, value) => {
+      raw = value;
+    },
+    removeItem: () => {
+      raw = null;
+    },
+  }));
+  storage.setItem(CART_STORAGE_KEY, {
+    version: CART_STORAGE_VERSION,
+    state: { items: readded },
+  });
+  const restored = await storage.getItem(CART_STORAGE_KEY);
+  assert.ok(restored);
+  useCartStore.setState({ items: restored.state.items });
+  store.consumeSubmitted(submitted);
+  assert.deepEqual(useCartStore.getState().items, readded);
+});
+
+test('runtime and persisted carts apply the same safe price and aggregate limits', async () => {
+  const store = useCartStore.getState();
+  store.addItem(product(1));
+  assert.equal(
+    store.updateItemPrice('product-1', Number.MAX_SAFE_INTEGER).ok,
+    false,
+  );
+  store.clear();
+  const price = Math.floor(
+    Number.MAX_SAFE_INTEGER / CART_LIMITS.maxItemQuantity,
+  );
+  assert.equal(
+    store.addItem({ ...product(2), displayPriceMinor: price }, 20).ok,
+    true,
+  );
+  assert.equal(
+    store.addItem({ ...product(3), displayPriceMinor: price }, 20).ok,
+    false,
+  );
+  const values = new Map<string, string>();
+  const storage = createCartStorage(() => ({
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      values.set(key, value);
+    },
+    removeItem: (key) => {
+      values.delete(key);
+    },
+  }));
+  storage.setItem(CART_STORAGE_KEY, {
+    version: CART_STORAGE_VERSION,
+    state: { items: useCartStore.getState().items },
+  });
+  assert.deepEqual(
+    (await storage.getItem(CART_STORAGE_KEY))?.state.items,
+    useCartStore.getState().items,
+  );
+  values.set(
+    CART_STORAGE_KEY,
+    JSON.stringify({
+      version: CART_STORAGE_VERSION,
+      state: {
+        items: [
+          {
+            ...product(1),
+            quantity: 1,
+            displayPriceMinor: Number.MAX_SAFE_INTEGER,
+          },
+        ],
+      },
+    }),
+  );
+  assert.equal(storage.getItem(CART_STORAGE_KEY), null);
+});
+
 test('adds, updates and removes cart items', () => {
   assert.deepEqual(useCartStore.getState().addItem(product(1), 2), {
     ok: true,

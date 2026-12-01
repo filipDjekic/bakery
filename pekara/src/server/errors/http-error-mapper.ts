@@ -6,7 +6,7 @@ import {
   AuthorizationDeniedError,
 } from '../auth/authorization.ts';
 import { OrderRateLimitExceededError } from '../rate-limit/order-rate-limit.ts';
-import { OrderDomainError } from '../services/create-order.ts';
+import { OrderDomainError } from './order-domain-error.ts';
 import { IdempotencyConflictError } from '../services/idempotency.ts';
 import { AppError } from './app-error.ts';
 import type { AppErrorCode } from './error-codes.ts';

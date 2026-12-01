@@ -1,5 +1,10 @@
 # Data ownership and service boundaries
 
+The current refactoring and verification evidence is in
+[REFACTORING_REPORT.md](../../REFACTORING_REPORT.md). The concrete compatibility
+and release gates for eventually removing a client are in
+[PRISMA_CONSOLIDATION.md](PRISMA_CONSOLIDATION.md).
+
 The application remains one Next.js monolith with PostgreSQL. Route handlers own HTTP parsing/status/correlation; authorized Server Actions own staff mutation entry points; services own rules/transactions; queries produce UI read models. DB/secret-bearing entry points are server-only. Integer minor units and historical order snapshots remain authoritative.
 
 ## Two clients, one migration owner
@@ -11,7 +16,7 @@ Immediate consolidation would replace an RC query/migration API or the working B
 ## Reproducible generation
 
 - App contract: `pnpm prisma:generate`; review emitted diff.
-- Auth projection only when it changes: `pnpm dlx prisma@7.10.0 generate --config prisma.auth.config.ts`. The pinned generator matches the committed/runtime client version. Review generated diff; never use its migration/db-push commands.
+- Auth projection only when it changes: `pnpm prisma:generate:auth`. The pinned generator matches the committed/runtime client version. Review generated diff; never use its migration/db-push commands.
 - `pnpm schema:check` compares the auth schema, generated inline schema and app scalar projection. CI emits app contract and rejects unstaged artifact drift.
 - `pnpm migration:check` validates legacy hashes/new edges and Prisma graph integrity. `pnpm migration:replay` creates a unique loopback *_test database, migrates/verifies it from empty, then removes only that database.
 
@@ -34,3 +39,10 @@ Both cron and staff lock the order row before reading or changing it. Before a s
 Product/category browser forms carry `updatedAt` versions. Catalog writes use conditional updates and strictly increasing millisecond versions. Category locks precede product writes; category deactivation holds the category exclusively while checking its products. Active products under a deactivated category remain hidden, and new activation/availability requests require an active parent. Stable slugs and historical order-item snapshots are preserved.
 
 Checkout validates the current clock after waiting for input locks. The browser clears rejected pickup selections and refreshes availability. An ambiguous submission is retained in session storage with its exact payload and idempotency key; its recovery action can query the original submission even after its pickup time expires. New submissions remain blocked until the uncertain attempt is resolved. When storage is unavailable, mounted-checkout recovery still works; persistence across refresh cannot be guaranteed.
+
+# Product/catalog update (2026-11-27)
+
+The detailed reference for product mutations, private image staging, Sharp
+optimization, PostgreSQL pagination and responsive category navigation is
+[PRODUCT_MANAGEMENT_REPORT.md](PRODUCT_MANAGEMENT_REPORT.md). Existing service, auth and Prisma contract
+boundaries are retained; no database migration is required by this update.

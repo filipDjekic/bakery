@@ -1,4 +1,13 @@
-import { containsPattern, searchText } from '../../lib/list-query.ts';
+import {
+  containsPattern,
+  searchText,
+  pageNumber,
+  paginationFor,
+  type PaginationMetadata,
+  type PaginatedResult,
+} from '../../lib/list-query.ts';
+import { or } from '@prisma/orm-postgres/orm-client';
+import { normalizeCustomerPhone } from '../../lib/phone.ts';
 import 'server-only';
 
 import { DateTime } from 'luxon';
@@ -6,35 +15,21 @@ import { z } from 'zod';
 
 import { ACTIVE_ORDER_STATUSES } from '../../config/order-status.ts';
 import { db } from '../../prisma/db.ts';
-import type { PublicOrderStatus } from '../../types/order.ts';
+import {
+  PUBLIC_ORDER_STATUSES,
+  type PublicOrderStatus,
+} from '../../types/order.ts';
 import { requireStaff } from '../auth/authorization.ts';
 import { getPickupBakerySettings } from '../repositories/bakery-settings.ts';
 
 export const ADMIN_ORDERS_PAGE_SIZE = 25;
 export const ACTIVE_ADMIN_ORDERS_LIMIT = 10;
-const ADMIN_ORDERS_MAX_PAGE = 100_000;
-
 const filterSchema = z
   .object({
     q: z.preprocess(searchText, z.string()),
-    page: z.coerce
-      .number()
-      .int()
-      .positive()
-      .catch(1)
-      .transform((value) => Math.min(value, ADMIN_ORDERS_MAX_PAGE)),
-    status: z
-      .enum([
-        'NEW',
-        'ACCEPTED',
-        'IN_PREPARATION',
-        'READY',
-        'LATE',
-        'COMPLETED',
-        'CANCELLED',
-      ])
-      .optional()
-      .catch(undefined),
+    page: z.preprocess(pageNumber, z.number()),
+    pageSize: z.unknown().optional(),
+    status: z.enum(PUBLIC_ORDER_STATUSES).optional().catch(undefined),
     from: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -60,6 +55,7 @@ const filterSchema = z
 
 export type AdminOrderFiltersInput = {
   page?: string | number;
+  pageSize?: string | number;
   q?: string;
   status?: string;
   from?: string;
@@ -86,13 +82,9 @@ export type AdminOrdersResult = {
     from?: string;
     to?: string;
   };
-  pagination: {
-    page: number;
-    pageSize: number;
-    totalItems: number;
-    totalPages: number;
-  };
+  pagination: PaginationMetadata;
   timezone: string;
+  newOrderCount?: number;
 };
 
 export type ActiveAdminOrdersResult = {
@@ -139,7 +131,9 @@ function baseOrderQuery() {
 export async function getAdminOrders(
   input: AdminOrderFiltersInput,
   authorize: StaffAuthorizer = requireStaff,
-): Promise<AdminOrdersResult> {
+): Promise<
+  AdminOrdersResult & PaginatedResult<AdminOrdersResult['orders'][number]>
+> {
   await authorize();
 
   const parsed = filterSchema.parse(input);
@@ -162,16 +156,23 @@ export async function getAdminOrders(
   );
   if (parsed.q)
     filteredOrders = filteredOrders.where((order) =>
-      order.orderNumber.ilike(containsPattern(parsed.q)),
+      or(
+        order.orderNumber.ilike(containsPattern(parsed.q)),
+        order.customerName.ilike(containsPattern(parsed.q)),
+        order.customerPhone.ilike(
+          containsPattern(normalizeCustomerPhone(parsed.q) ?? parsed.q),
+        ),
+      ),
     );
   const count = await filteredOrders.aggregate((aggregate) => ({
     count: aggregate.count(),
   }));
-  const totalPages = Math.max(
-    1,
-    Math.ceil(count.count / ADMIN_ORDERS_PAGE_SIZE),
+  const pagination = paginationFor(
+    count.count,
+    parsed.page,
+    parsed.pageSize,
+    ADMIN_ORDERS_PAGE_SIZE,
   );
-  const page = Math.min(parsed.page, totalPages);
   const rows = await filteredOrders
     .select(
       'id',
@@ -187,28 +188,30 @@ export async function getAdminOrders(
       'createdAt',
     )
     .orderBy([(order) => order.createdAt.desc(), (order) => order.id.desc()])
-    .offset((page - 1) * ADMIN_ORDERS_PAGE_SIZE)
-    .limit(ADMIN_ORDERS_PAGE_SIZE)
+    .offset((pagination.page - 1) * pagination.pageSize)
+    .limit(pagination.pageSize)
     .all();
 
+  const newOrders = await db.orm.public.Order.where({
+    status: 'NEW',
+  }).aggregate((a) => ({ count: a.count() }));
+  const items = rows.map((order) => ({
+    ...order,
+    pickupAt: new Date(order.pickupAt).toISOString(),
+    createdAt: new Date(order.createdAt).toISOString(),
+  }));
   return {
-    orders: rows.map((order) => ({
-      ...order,
-      pickupAt: new Date(order.pickupAt).toISOString(),
-      createdAt: new Date(order.createdAt).toISOString(),
-    })),
+    ...pagination,
+    items,
+    newOrderCount: newOrders.count,
+    orders: items,
     filters: {
       q: parsed.q,
       status: parsed.status,
       from: normalizedFrom,
       to: normalizedTo,
     },
-    pagination: {
-      page,
-      pageSize: ADMIN_ORDERS_PAGE_SIZE,
-      totalItems: count.count,
-      totalPages,
-    },
+    pagination,
     timezone: settings.timezone,
   };
 }

@@ -17,6 +17,7 @@ export function OrdersHistory({
   const params = new URLSearchParams({
     view: 'all',
     page: String(result.pagination.page),
+    pageSize: String(result.pagination.pageSize),
   });
   for (const [key, value] of Object.entries(result.filters))
     if (value) params.set(key, value);

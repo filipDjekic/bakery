@@ -1,6 +1,7 @@
 import 'server-only';
+import { nextVersionTimestamp } from '../../lib/version.ts';
 
-import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
+import { varchar } from '../database/varchar.ts';
 import type { ZodIssue } from 'zod';
 
 import { db } from '../../prisma/db.ts';
@@ -30,12 +31,6 @@ export class SettingsDomainError extends Error {
   }
 }
 
-function varchar<N extends number>(value: string, maxLength: N): Varchar<N> {
-  if (value.length > maxLength)
-    throw new Error(`Value exceeds varchar(${maxLength}).`);
-  return value as Varchar<N>;
-}
-
 export async function updateBakeryProfile(
   input: BakeryProfileInput,
   authorize: () => Promise<unknown> = requireAdmin,
@@ -54,9 +49,7 @@ export async function updateBakeryProfile(
   })
     .select('updatedAt')
     .updateAll({
-      updatedAt: new Date(
-        Math.max(Date.now(), Date.parse(parsed.data.expectedUpdatedAt) + 1),
-      ).toISOString(),
+      updatedAt: nextVersionTimestamp(parsed.data.expectedUpdatedAt),
       bakeryName: varchar(parsed.data.bakeryName, 120),
       phone: varchar(parsed.data.phone, 30),
       address: varchar(parsed.data.address, 250),
@@ -87,9 +80,7 @@ export async function updateNotificationSettings(
   })
     .select('updatedAt')
     .updateAll({
-      updatedAt: new Date(
-        Math.max(Date.now(), Date.parse(parsed.data.expectedUpdatedAt) + 1),
-      ).toISOString(),
+      updatedAt: nextVersionTimestamp(parsed.data.expectedUpdatedAt),
       notificationEmail: parsed.data.notificationEmail
         ? varchar(parsed.data.notificationEmail, 254)
         : null,
@@ -120,9 +111,7 @@ export async function updateOrderSettings(
   })
     .select('updatedAt')
     .updateAll({
-      updatedAt: new Date(
-        Math.max(Date.now(), Date.parse(parsed.data.expectedUpdatedAt) + 1),
-      ).toISOString(),
+      updatedAt: nextVersionTimestamp(parsed.data.expectedUpdatedAt),
       orderAcceptingEnabled: parsed.data.orderAcceptingEnabled,
       minimumPreparationMinutes: parsed.data.minimumPreparationMinutes,
       maximumAdvanceDays: parsed.data.maximumAdvanceDays,

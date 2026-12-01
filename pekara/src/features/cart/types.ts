@@ -5,9 +5,11 @@ export type CartItem = {
   unitLabel?: string | null;
   displayPriceMinor: number;
   quantity: number;
+  /** Identifies this addition across tabs/refresh; legacy carts may omit it. */
+  lineId?: string;
 };
 
-export type AddCartItemInput = Omit<CartItem, 'quantity'>;
+export type AddCartItemInput = Omit<CartItem, 'quantity' | 'lineId'>;
 
 export type CartLimitReason =
   | 'INVALID_ITEM'

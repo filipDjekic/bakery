@@ -38,7 +38,9 @@ export function productActionError(error: unknown): ProductActionState {
               ? { slug: error.message }
               : error.code === 'IMAGE_REQUIRED'
                 ? { image: error.message }
-                : {}),
+                : error.code === 'INACTIVE_CATEGORY'
+                  ? { categoryId: error.message }
+                  : {}),
           }
         : error instanceof ProductImageValidationError
           ? { image: error.message }

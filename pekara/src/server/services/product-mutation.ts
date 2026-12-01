@@ -1,3 +1,4 @@
+import { isUniqueConstraintError } from '../database/constraint-error.ts';
 import type { ZodIssue } from 'zod';
 
 export type ProductErrorCode =
@@ -22,9 +23,5 @@ export class ProductDomainError extends Error {
 }
 
 export function isProductSlugConflict(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const cause = error.cause as { code?: unknown } | undefined;
-  return (
-    cause?.code === '23505' && /product.*slug|slug.*key/i.test(error.message)
-  );
+  return isUniqueConstraintError(error, 'product_slug_key');
 }

@@ -23,8 +23,3 @@ export function productValuesFromFormData(
     isAvailable: checked(formData, 'isAvailable'),
   };
 }
-
-export function optionalImageFromFormData(formData: FormData): File | null {
-  const value = formData.get('image');
-  return value instanceof File && value.size > 0 ? value : null;
-}

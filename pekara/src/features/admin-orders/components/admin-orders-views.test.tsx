@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import type { AdminOrdersResult } from '@/server/queries/admin-orders';
 
@@ -50,7 +51,14 @@ describe('admin order history views', () => {
     const result: AdminOrdersResult = {
       orders: [order],
       filters: {},
-      pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+      pagination: {
+        page: 1,
+        pageSize: 25,
+        totalItems: 1,
+        totalPages: 1,
+        hasPreviousPage: false,
+        hasNextPage: false,
+      },
       timezone: 'Europe/Belgrade',
     };
     const { rerender } = render(

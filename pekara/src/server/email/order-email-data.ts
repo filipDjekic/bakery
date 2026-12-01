@@ -2,7 +2,7 @@ import 'server-only';
 
 import { formatDateTime } from '../../lib/datetime.ts';
 
-import type { OrderItemSnapshot } from '../repositories/orders.ts';
+import type { OrderItemSnapshot } from '../../types/order.ts';
 import type { TransactionalEmail } from './email-service.ts';
 
 export type OrderEmailData = {

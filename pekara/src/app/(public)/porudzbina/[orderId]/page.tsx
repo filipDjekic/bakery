@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 
 import { Container } from '@/components/layout/container';
 import { OrderConfirmation } from '@/features/orders/components/order-confirmation';
@@ -20,6 +21,8 @@ export default async function OrderConfirmationPage({
   params,
 }: OrderConfirmationPageProps) {
   const { orderId } = await params;
+  // Confirmation is live order data; defer database access until a request.
+  await connection();
   const order = await getPublicOrderConfirmation(orderId);
 
   if (!order) {

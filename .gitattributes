@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Preserve generated artifacts and immutable migration bundles byte for byte.
+pekara/src/generated/** -text linguist-generated
+pekara/src/prisma/contract.json -text linguist-generated
+pekara/src/prisma/contract.d.ts -text linguist-generated
+pekara/migrations/** -text

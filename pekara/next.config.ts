@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: {
+      // Only product metadata/pathnames cross this boundary; originals upload
+      // directly to private Blob storage (10 MiB), outside Function payload limits.
       bodySizeLimit: '4mb',
     },
   },

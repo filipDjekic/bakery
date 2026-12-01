@@ -7,7 +7,11 @@ test-results
 .test-postgres
 dist
 pnpm-lock.yaml
-src/prisma/
+src/prisma/contract.json
+src/prisma/contract.d.ts
+src/generated/
+migrations/
+performance-results/
 prisma-next.md
 # Dependencies
 /node_modules/

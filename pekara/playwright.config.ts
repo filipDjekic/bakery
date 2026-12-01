@@ -12,6 +12,12 @@ if (
 export default defineConfig({
   testDir: '.',
   testMatch: ['e2e/**/*.spec.ts', 'tests/accessibility/**/*.spec.ts'],
+  testIgnore: [
+    '**/.cache/**',
+    '**/.test-postgres/**',
+    '**/.next/**',
+    '**/node_modules/**',
+  ],
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 2 : 0,

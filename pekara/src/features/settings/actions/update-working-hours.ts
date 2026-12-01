@@ -1,8 +1,7 @@
 'use server';
 
-import { revalidatePath, updateTag } from 'next/cache';
+import { invalidatePickupSettings } from '../../../server/cache/invalidate-catalog.ts';
 import { requireAdmin } from '../../../server/auth/authorization.ts';
-import { PUBLIC_CACHE_TAGS } from '../../../server/cache/tags.ts';
 import { updateWorkingHours } from '../../../server/services/update-working-hours.ts';
 import { settingsActionError } from './settings-action-error.ts';
 import type { SettingsActionState } from './settings-action-state.ts';
@@ -21,11 +20,7 @@ export async function updateWorkingHoursAction(
       String(formData.get('expectedUpdatedAt') ?? ''),
       async () => undefined,
     );
-    updateTag(PUBLIC_CACHE_TAGS.settings);
-    revalidatePath('/');
-    revalidatePath('/checkout');
-    revalidatePath('/api/pickup-slots');
-    revalidatePath('/admin/settings');
+    invalidatePickupSettings();
     return {
       status: 'success',
       message: 'Radno vreme je sačuvano.',

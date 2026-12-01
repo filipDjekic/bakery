@@ -96,7 +96,7 @@ export function CatalogBrowser({
 
       <div className="border-border mt-8 border-y py-4">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">{categoryFilter}</div>
+          <div className="min-w-0 flex-1">{categoryFilter}</div>
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 lg:justify-end">
             <p className="text-muted text-sm">
               Prikazano {visibleProducts.length}{' '}

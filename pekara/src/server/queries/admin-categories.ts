@@ -33,7 +33,8 @@ function toRow(category: {
   sortOrder: number;
   isActive: boolean;
   updatedAt: string;
-  products: Array<{ isActive: boolean }>;
+  products: number;
+  activeProductCount: number;
 }): AdminCategoryRow {
   return {
     id: category.id,
@@ -42,9 +43,8 @@ function toRow(category: {
     description: category.description,
     sortOrder: category.sortOrder,
     isActive: category.isActive,
-    productCount: category.products.length,
-    activeProductCount: category.products.filter((product) => product.isActive)
-      .length,
+    productCount: category.products,
+    activeProductCount: category.activeProductCount,
     updatedAt: new Date(category.updatedAt).toISOString(),
   };
 }
@@ -70,16 +70,35 @@ export async function getAdminCategoriesPage(
   const pagination = paginationFor(
     count.count,
     Array.isArray(input.page) ? input.page[0] : input.page,
+    Array.isArray(input.pageSize) ? input.pageSize[0] : input.pageSize,
   );
   const rows = await query
-    .include('products', (products) => products.select('isActive'))
+    .include('products', (products) => products.count())
     .orderBy((category) => category.sortOrder.asc())
     .orderBy((category) => category.name.asc())
     .orderBy((category) => category.id.asc())
     .offset((pagination.page - 1) * pagination.pageSize)
     .limit(pagination.pageSize)
     .all();
-  return { items: rows.map(toRow), pagination, filters };
+  const activeCounts = rows.length
+    ? await db.orm.public.Product.where((product) =>
+        product.categoryId.in(rows.map((row) => row.id)),
+      )
+        .where({ isActive: true })
+        .groupBy('categoryId')
+        .aggregate((a) => ({ count: a.count() }))
+    : [];
+  const counts = new Map(
+    activeCounts.map((row) => [row.categoryId, row.count]),
+  );
+  return {
+    items: rows.map((row) =>
+      toRow({ ...row, activeProductCount: counts.get(row.id) ?? 0 }),
+    ),
+    ...pagination,
+    pagination,
+    filters,
+  };
 }
 
 export async function getAdminCategory(
@@ -95,9 +114,14 @@ export async function getAdminCategory(
     return null;
   const category = await db.orm.public.Category.include(
     'products',
-    (products) => products.select('isActive'),
+    (products) => products.count(),
   )
     .where({ id })
     .first();
-  return category ? toRow(category) : null;
+  if (!category) return null;
+  const active = await db.orm.public.Product.where({
+    categoryId: id,
+    isActive: true,
+  }).aggregate((a) => ({ count: a.count() }));
+  return toRow({ ...category, activeProductCount: active.count });
 }

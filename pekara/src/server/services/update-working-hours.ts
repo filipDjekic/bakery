@@ -1,4 +1,5 @@
 import 'server-only';
+import { nextVersionTimestamp } from '../../lib/version.ts';
 import { isValidDateTime } from '../../lib/datetime.ts';
 
 import { db } from '../../prisma/db.ts';
@@ -32,9 +33,7 @@ export async function updateWorkingHours(
     })
       .select('updatedAt')
       .updateAll({
-        updatedAt: new Date(
-          Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1),
-        ).toISOString(),
+        updatedAt: nextVersionTimestamp(expectedUpdatedAt),
       });
     if (changed.length !== 1)
       throw new SettingsDomainError(

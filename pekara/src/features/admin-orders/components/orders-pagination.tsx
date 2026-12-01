@@ -1,11 +1,12 @@
-import { ListPagination } from '@/components/ui/list-pagination';
+import { AdminPagination } from '@/components/ui/admin-pagination';
 import type { AdminOrdersResult } from '@/server/queries/admin-orders';
 export function OrdersPagination({
   pagination,
   filters,
 }: Pick<AdminOrdersResult, 'pagination' | 'filters'>) {
   return (
-    <ListPagination
+    <AdminPagination
+      resource="porudžbina"
       pathname="/admin/orders"
       pagination={pagination}
       filters={{ ...filters, view: 'all' }}

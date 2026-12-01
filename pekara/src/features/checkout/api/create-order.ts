@@ -3,43 +3,10 @@ import type {
   CreateOrderRequest,
   CreateOrderResponse,
 } from '../types';
-import { z } from 'zod';
-
-const confirmationSchema = z.object({
-  orderId: z.string().uuid(),
-  orderNumber: z.string().min(1),
-  status: z.enum([
-    'NEW',
-    'ACCEPTED',
-    'IN_PREPARATION',
-    'READY',
-    'LATE',
-    'COMPLETED',
-    'CANCELLED',
-  ]),
-  pickupAt: z.iso.datetime({ offset: true }),
-  totalMinor: z.number().int().nonnegative(),
-  currencyCode: z.string().length(3),
-});
-const errorSchema = z.object({
-  requestId: z.string(),
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    details: z
-      .object({
-        items: z.array(
-          z.object({
-            productId: z.string(),
-            productName: z.string().nullable(),
-            previousPriceMinor: z.number().int().nonnegative().optional(),
-            currentPriceMinor: z.number().int().nonnegative().optional(),
-          }),
-        ),
-      })
-      .optional(),
-  }),
-});
+import {
+  orderConfirmationSchema,
+  orderErrorResponseSchema,
+} from '@/validation/checkout-responses';
 
 export class CreateOrderApiError extends Error {
   readonly code: CreateOrderErrorResponse['error']['code'];
@@ -61,22 +28,6 @@ export class CreateOrderApiError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
     this.details = details;
   }
-}
-
-function isOrderResponse(value: unknown): value is CreateOrderResponse {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  return confirmationSchema.safeParse(value).success;
-}
-
-function isErrorResponse(value: unknown): value is CreateOrderErrorResponse {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  return errorSchema.safeParse(value).success;
 }
 
 export async function createOrderRequest(
@@ -106,13 +57,15 @@ export async function createOrderRequest(
         undefined,
         retrySeconds ?? 60,
       );
-    if (isErrorResponse(body)) {
+    const parsed = orderErrorResponseSchema.safeParse(body);
+    // A server/proxy failure may follow a committed order. Keep recovery alive.
+    if (response.status < 500 && parsed.success) {
       throw new CreateOrderApiError(
-        body.error.code,
-        body.error.message,
-        body.requestId,
+        parsed.data.error.code,
+        parsed.data.error.message,
+        parsed.data.requestId,
         retrySeconds,
-        body.error.details,
+        parsed.data.error.details,
       );
     }
 
@@ -122,14 +75,15 @@ export async function createOrderRequest(
     );
   }
 
-  if (!isOrderResponse(body)) {
+  const parsed = orderConfirmationSchema.safeParse(body);
+  if (!parsed.success) {
     throw new CreateOrderApiError(
       'INTERNAL_ERROR',
       'Server je vratio neočekivan odgovor.',
     );
   }
 
-  return body;
+  return parsed.data;
 }
 
 export async function createDraftSignature(value: unknown): Promise<string> {

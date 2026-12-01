@@ -1,4 +1,8 @@
 import 'server-only';
+import {
+  notificationDecision,
+  notificationBackoffMs,
+} from '../email/notification-policy.ts';
 import { db } from '../../prisma/db.ts';
 import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
 import {
@@ -13,6 +17,7 @@ export async function recoverOrderNotifications(
   senders?: OrderSenders,
   deadline = Date.now() + 20_000,
 ) {
+  if (Date.now() >= deadline) return { recovered: 0, scanned: 0 };
   const query = db.orm.public.OrderNotificationDelivery.where((row) =>
     row.status.in(['PENDING', 'SENDING', 'FAILED']),
   ).where((row) =>
@@ -34,47 +39,20 @@ export async function recoverOrderNotifications(
   let recovered = 0;
   for (const row of rows) {
     if (Date.now() >= deadline) break;
+    const decision = notificationDecision(row, now.getTime());
+    if (decision.kind === 'skip') continue;
     if (
-      row.status === 'SENDING' &&
-      row.leaseUntil &&
-      Date.parse(row.leaseUntil) > now.getTime()
-    )
-      continue;
-    const expired =
-      row.attempts > 0 &&
-      now.getTime() - Date.parse(row.createdAt) > 23 * 60 * 60 * 1000;
-    if (!row.payload || row.attempts >= 5 || expired) {
-      if (
-        row.status !== 'FAILED' ||
-        row.lastErrorCode !==
-          (expired
-            ? 'EMAIL_REVIEW_REQUIRED'
-            : row.payload
-              ? 'EMAIL_ATTEMPTS_EXHAUSTED'
-              : 'EMAIL_ORIGINAL_PAYLOAD_UNAVAILABLE')
-      )
-        await db.orm.public.OrderNotificationDelivery.where({
-          id: row.id,
-          status: row.status,
-          attempts: row.attempts,
-          updatedAt: row.updatedAt,
-        }).updateAll({
-          status: 'FAILED',
-          leaseUntil: null,
-          lastErrorCode: (expired
-            ? 'EMAIL_REVIEW_REQUIRED'
-            : row.payload
-              ? 'EMAIL_ATTEMPTS_EXHAUSTED'
-              : 'EMAIL_ORIGINAL_PAYLOAD_UNAVAILABLE') as Varchar<80>,
-        });
-      continue;
-    }
-    if (
+      decision.kind === 'send' &&
       now.getTime() - Date.parse(row.updatedAt) <
-      Math.min(3600, 60 * 2 ** row.attempts) * 1000
+        notificationBackoffMs(row.attempts)
     )
       continue;
-    await deliverOrderNotifications({ orderId: row.orderId }, senders);
+    // Only this eligible delivery may be retried. A sibling can still be in backoff.
+    await deliverOrderNotifications({ orderId: row.orderId }, senders, {
+      deadline,
+      deliveryIds: [row.id],
+    });
+    if (decision.kind === 'fail') continue;
     recovered++;
   }
   return { recovered, scanned: rows.length };

@@ -1,4 +1,8 @@
 import 'server-only';
+import {
+  notificationDecision,
+  NOTIFICATION_LIMITS,
+} from './notification-policy.ts';
 import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
 import { db, type DatabaseTransaction } from '../../prisma/db.ts';
 import type { OrderEmailData } from './order-email-data.ts';
@@ -60,6 +64,7 @@ export async function deliverOrderNotifications(
     sendCustomer: sendCustomerOrderConfirmation,
     sendBakery: sendBakeryNewOrder,
   },
+  options: { deadline?: number; deliveryIds?: string[] } = {},
 ) {
   try {
     const rows = await db.orm.public.OrderNotificationDelivery.where({
@@ -67,17 +72,13 @@ export async function deliverOrderNotifications(
     }).all();
     await Promise.all(
       rows.map(async (row) => {
-        if (
-          row.attempts > 0 &&
-          Date.now() - Date.parse(row.createdAt) > 23 * 60 * 60 * 1000 &&
-          row.status !== 'SENT' &&
-          row.status !== 'SKIPPED' &&
-          !(
-            row.status === 'SENDING' &&
-            row.leaseUntil &&
-            Date.parse(row.leaseUntil) > Date.now()
-          )
-        ) {
+        if (options.deliveryIds && !options.deliveryIds.includes(row.id))
+          return;
+        if (options.deadline !== undefined && Date.now() >= options.deadline)
+          return;
+        const decision = notificationDecision(row);
+        if (decision.kind === 'skip') return;
+        if (decision.kind === 'fail') {
           await db.orm.public.OrderNotificationDelivery.where({
             id: row.id,
             status: row.status,
@@ -86,37 +87,10 @@ export async function deliverOrderNotifications(
           }).updateAll({
             status: 'FAILED',
             leaseUntil: null,
-            lastErrorCode: 'EMAIL_REVIEW_REQUIRED' as Varchar<80>,
+            lastErrorCode: decision.code as Varchar<80>,
           });
           return;
         }
-        // A fifth lost lease must become visibly exhausted, not stay SENDING.
-        if (
-          row.status === 'SENDING' &&
-          row.attempts >= 5 &&
-          (!row.leaseUntil || Date.parse(row.leaseUntil) <= Date.now())
-        ) {
-          await db.orm.public.OrderNotificationDelivery.where({
-            id: row.id,
-            status: row.status,
-            attempts: row.attempts,
-            updatedAt: row.updatedAt,
-          }).updateAll({
-            status: 'FAILED',
-            leaseUntil: null,
-            lastErrorCode: 'EMAIL_ATTEMPTS_EXHAUSTED' as Varchar<80>,
-          });
-          return;
-        }
-        if (
-          row.status === 'SENT' ||
-          row.status === 'SKIPPED' ||
-          row.attempts >= 5 ||
-          (row.status === 'SENDING' &&
-            row.leaseUntil &&
-            Date.parse(row.leaseUntil) > Date.now())
-        )
-          return;
         const claimed = await db.orm.public.OrderNotificationDelivery.where({
           id: row.id,
           status: row.status,
@@ -125,7 +99,9 @@ export async function deliverOrderNotifications(
         }).updateAll({
           status: 'SENDING',
           attempts: row.attempts + 1,
-          leaseUntil: new Date(Date.now() + 30_000).toISOString(),
+          leaseUntil: new Date(
+            Date.now() + NOTIFICATION_LIMITS.leaseMs,
+          ).toISOString(),
           lastErrorCode: null,
         });
         if (claimed.length !== 1) return;

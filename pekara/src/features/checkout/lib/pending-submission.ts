@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { checkoutRequestSchema } from '@/validation/checkout';
 import type { CreateOrderRequest } from '../types';
 import type { CartItem } from '@/features/cart/types';
+import {
+  isValidCartItems,
+  sameSaleUnit,
+} from '@/features/cart/lib/cart-validation';
 
 export type PendingSubmission = {
   request: CreateOrderRequest;
@@ -9,30 +13,42 @@ export type PendingSubmission = {
   pickupDate: string;
 };
 const key = 'bakery:checkout-pending';
-const schema = z.object({
-  request: checkoutRequestSchema,
-  pickupDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  items: z
-    .array(
-      z.object({
-        productId: z.string().uuid(),
-        name: z.string(),
-        imageUrl: z.string().nullable(),
-        displayPriceMinor: z.number().int().nonnegative(),
-        quantity: z.number().int().positive(),
-        unitLabel: z.string().nullable().optional(),
+const schema = z
+  .object({
+    request: checkoutRequestSchema,
+    pickupDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    items: z.custom<CartItem[]>(isValidCartItems),
+  })
+  .refine(
+    ({ request, items }) =>
+      request.items.length === items.length &&
+      request.items.every((sent) => {
+        const item = items.find((item) => item.productId === sent.productId);
+        return (
+          item &&
+          item.quantity === sent.quantity &&
+          (sent.displayPriceMinor === undefined ||
+            item.displayPriceMinor === sent.displayPriceMinor) &&
+          (sent.displayUnitLabel === undefined ||
+            sameSaleUnit(item, { unitLabel: sent.displayUnitLabel }))
+        );
       }),
-    )
-    .max(20),
-});
+    'Pending cart does not match its original request.',
+  );
 
 /** Session-only recovery; blocked storage still leaves the mounted form usable. */
 export function readPendingSubmission(): PendingSubmission | null {
   try {
     const raw = window.sessionStorage.getItem(key);
     const parsed = schema.safeParse(raw ? JSON.parse(raw) : null);
+    if (!parsed.success) window.sessionStorage.removeItem(key);
     return parsed.success ? parsed.data : null;
   } catch {
+    try {
+      window.sessionStorage.removeItem(key);
+    } catch {
+      /* Storage is unavailable. */
+    }
     return null;
   }
 }

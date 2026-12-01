@@ -21,11 +21,13 @@ export function ListFilters({
   const params = useSearchParams();
   const query = params.toString();
   const [pending, startTransition] = useTransition();
-  const [text, setText] = useState(params.get('q') ?? '');
+  const [text, setText] = useState(
+    params.get('search') ?? params.get('q') ?? '',
+  );
   const [previousQuery, setPreviousQuery] = useState(query);
   if (previousQuery !== query) {
     setPreviousQuery(query);
-    setText(params.get('q') ?? '');
+    setText(params.get('search') ?? params.get('q') ?? '');
   }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -36,6 +38,8 @@ export function ListFilters({
   );
   function navigate(next: URLSearchParams) {
     next.delete('page');
+    next.delete('search');
+    if (next.toString() === query) return;
     startTransition(() =>
       router.push(`${pathname}?${next}`, { scroll: false }),
     );
@@ -134,6 +138,8 @@ export function ListFilters({
           if (timer.current) clearTimeout(timer.current);
           setText('');
           const next = new URLSearchParams();
+          if (params.get('pageSize'))
+            next.set('pageSize', params.get('pageSize')!);
           if (params.get('view')) next.set('view', params.get('view')!);
           navigate(next);
         }}

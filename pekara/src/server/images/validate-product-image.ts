@@ -1,180 +1,110 @@
 import 'server-only';
-
+import sharp from 'sharp';
 import { PRODUCT_IMAGE_LIMITS } from '../../config/limits.ts';
-
-type SupportedMime = (typeof PRODUCT_IMAGE_LIMITS.allowedMimeTypes)[number];
 
 export type ValidatedProductImage = {
   bytes: Uint8Array;
-  mimeType: SupportedMime;
-  extension: 'jpg' | 'png' | 'webp';
+  mimeType: 'image/webp';
+  extension: 'webp';
   width: number;
   height: number;
 };
-
 export class ProductImageValidationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ProductImageValidationError';
   }
 }
-
-function u16be(bytes: Uint8Array, offset: number): number {
-  return (bytes[offset]! << 8) | bytes[offset + 1]!;
-}
-
-function u24le(bytes: Uint8Array, offset: number): number {
-  return (
-    bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16)
-  );
-}
-
-function u32be(bytes: Uint8Array, offset: number): number {
-  return new DataView(
-    bytes.buffer,
-    bytes.byteOffset,
-    bytes.byteLength,
-  ).getUint32(offset);
-}
-
-function jpegDimensions(bytes: Uint8Array): { width: number; height: number } {
-  let offset = 2;
-  while (offset + 9 < bytes.length) {
-    if (bytes[offset] !== 0xff)
-      throw new ProductImageValidationError('JPEG je oštećen.');
-    const marker = bytes[offset + 1]!;
-    offset += 2;
-    if (marker === 0xd8 || marker === 0xd9) continue;
-    if (offset + 2 > bytes.length) break;
-    const length = u16be(bytes, offset);
-    if (length < 2 || offset + length > bytes.length) break;
-    if (
-      (marker >= 0xc0 && marker <= 0xc3) ||
-      (marker >= 0xc5 && marker <= 0xc7) ||
-      (marker >= 0xc9 && marker <= 0xcb) ||
-      (marker >= 0xcd && marker <= 0xcf)
-    ) {
-      return {
-        height: u16be(bytes, offset + 3),
-        width: u16be(bytes, offset + 5),
-      };
-    }
-    offset += length;
-  }
-  throw new ProductImageValidationError('JPEG je oštećen ili nema dimenzije.');
-}
-
-function inspect(bytes: Uint8Array): Omit<ValidatedProductImage, 'bytes'> {
-  if (
-    bytes.length >= 45 &&
-    bytes
-      .slice(0, 8)
-      .every(
-        (value, index) => value === [137, 80, 78, 71, 13, 10, 26, 10][index],
-      )
-  ) {
-    if (
-      u32be(bytes, 8) !== 13 ||
-      String.fromCharCode(...bytes.slice(12, 16)) !== 'IHDR' ||
-      String.fromCharCode(...bytes.slice(-8, -4)) !== 'IEND'
-    )
-      throw new ProductImageValidationError('PNG je oštećen.');
-    return {
-      mimeType: 'image/png',
-      extension: 'png',
-      width: u32be(bytes, 16),
-      height: u32be(bytes, 20),
-    };
-  }
-  if (
-    bytes.length >= 12 &&
-    bytes[0] === 0xff &&
-    bytes[1] === 0xd8 &&
-    bytes[bytes.length - 2] === 0xff &&
-    bytes[bytes.length - 1] === 0xd9
-  ) {
-    return {
-      mimeType: 'image/jpeg',
-      extension: 'jpg',
-      ...jpegDimensions(bytes),
-    };
-  }
-  if (
-    bytes.length >= 30 &&
-    String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' &&
-    String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP'
-  ) {
-    const declaredSize =
-      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
-        4,
-        true,
-      ) + 8;
-    if (declaredSize !== bytes.length)
-      throw new ProductImageValidationError('WebP je oštećen.');
-    const kind = String.fromCharCode(...bytes.slice(12, 16));
-    if (kind === 'VP8X')
-      return {
-        mimeType: 'image/webp',
-        extension: 'webp',
-        width: 1 + u24le(bytes, 24),
-        height: 1 + u24le(bytes, 27),
-      };
-    if (kind === 'VP8L' && bytes[20] === 0x2f) {
-      const bits =
-        bytes[21]! |
-        (bytes[22]! << 8) |
-        (bytes[23]! << 16) |
-        (bytes[24]! << 24);
-      return {
-        mimeType: 'image/webp',
-        extension: 'webp',
-        width: (bits & 0x3fff) + 1,
-        height: ((bits >> 14) & 0x3fff) + 1,
-      };
-    }
-    if (
-      kind === 'VP8 ' &&
-      bytes.length >= 30 &&
-      bytes[23] === 0x9d &&
-      bytes[24] === 0x01 &&
-      bytes[25] === 0x2a
-    ) {
-      return {
-        mimeType: 'image/webp',
-        extension: 'webp',
-        width: (bytes[26]! | (bytes[27]! << 8)) & 0x3fff,
-        height: (bytes[28]! | (bytes[29]! << 8)) & 0x3fff,
-      };
-    }
-  }
-  throw new ProductImageValidationError(
-    'Dozvoljeni su samo validni JPEG, PNG ili WebP fajlovi.',
-  );
-}
-
+// Originals are processed once. Do not retain decoded images in a global cache.
+sharp.cache(false);
+let activeDecodes = 0;
 export async function validateProductImage(
   file: File,
 ): Promise<ValidatedProductImage> {
-  if (file.size === 0)
-    throw new ProductImageValidationError('Slika je prazna.');
-  if (file.size > PRODUCT_IMAGE_LIMITS.maximumBytes)
-    throw new ProductImageValidationError('Slika može imati najviše 3 MB.');
-  if (
-    !PRODUCT_IMAGE_LIMITS.allowedMimeTypes.includes(file.type as SupportedMime)
-  )
-    throw new ProductImageValidationError('Format slike nije dozvoljen.');
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const metadata = inspect(bytes);
-  if (metadata.mimeType !== file.type)
+  const limits = PRODUCT_IMAGE_LIMITS;
+  if (!file.size || file.size > limits.maximumBytes)
     throw new ProductImageValidationError(
-      'Sadržaj slike ne odgovara prijavljenom formatu.',
+      'Slika mora imati između 1 bajta i 10 MiB.',
     );
-  if (
-    metadata.width < 1 ||
-    metadata.height < 1 ||
-    metadata.width > PRODUCT_IMAGE_LIMITS.maximumDimension ||
-    metadata.height > PRODUCT_IMAGE_LIMITS.maximumDimension
-  )
-    throw new ProductImageValidationError('Dimenzije slike nisu validne.');
-  return { bytes, ...metadata };
+  if (!limits.allowedMimeTypes.some((type) => type === file.type))
+    throw new ProductImageValidationError('Dozvoljeni su JPEG, PNG i WebP.');
+  // Bound simultaneous native allocations in this runtime, including input reads.
+  if (activeDecodes >= limits.maximumConcurrentDecodes)
+    throw new ProductImageValidationError(
+      'Obrada slika je zauzeta. Pokušajte ponovo.',
+    );
+  activeDecodes++;
+  try {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (bytes.length !== file.size || bytes.length > limits.maximumBytes)
+      throw new Error('Invalid image byte length');
+    const signature = bytes.subarray(0, 12);
+    const mime =
+      signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff
+        ? 'image/jpeg'
+        : signature
+              .subarray(0, 8)
+              .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+          ? 'image/png'
+          : signature.toString('ascii', 0, 4) === 'RIFF' &&
+              signature.toString('ascii', 8, 12) === 'WEBP'
+            ? 'image/webp'
+            : null;
+    if (mime !== file.type)
+      throw new ProductImageValidationError(
+        'Sadržaj slike ne odgovara prijavljenom formatu.',
+      );
+    // libpng tolerates a missing IEND after complete pixel data, even in strict
+    // decoder mode. Require the complete container as well as a successful decode.
+    if (
+      mime === 'image/png' &&
+      !bytes
+        .subarray(-12)
+        .equals(Buffer.from([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]))
+    )
+      throw new Error('Incomplete PNG container');
+    if (mime === 'image/webp' && bytes.readUInt32LE(4) + 8 !== bytes.length)
+      throw new Error('Incomplete WebP container');
+    const image = sharp(bytes, {
+      failOn: 'warning',
+      limitInputPixels: limits.maximumPixels,
+      limitInputChannels: 4,
+      sequentialRead: true,
+    }).timeout({ seconds: limits.processingTimeoutSeconds });
+    const metadata = await image.metadata();
+    if (
+      !['jpeg', 'png', 'webp'].includes(metadata.format ?? '') ||
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width > limits.maximumDimension ||
+      metadata.height > limits.maximumDimension ||
+      metadata.width * metadata.height > limits.maximumPixels ||
+      (metadata.pages ?? 1) > 1
+    )
+      throw new Error('Invalid dimensions or animated image');
+    // Fully decode, orient, fit without upscaling, and strip EXIF/GPS metadata.
+    const output = await image
+      .rotate()
+      .resize({
+        width: limits.outputDimension,
+        height: limits.outputDimension,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({ quality: limits.quality, effort: 4 })
+      .toBuffer({ resolveWithObject: true });
+    return {
+      bytes: output.data,
+      mimeType: 'image/webp',
+      extension: 'webp',
+      width: output.info.width,
+      height: output.info.height,
+    };
+  } catch {
+    throw new ProductImageValidationError(
+      'Slika je oštećena, animirana ili prelazi 6000 px po strani / 24 miliona piksela.',
+    );
+  } finally {
+    activeDecodes--;
+  }
 }

@@ -76,6 +76,7 @@ export default async function AdminOrdersPage({
   const result = await getAdminOrders({
     q: first(params.q),
     page: first(params.page),
+    pageSize: first(params.pageSize),
     status: first(params.status),
     from: first(params.from),
     to: first(params.to),
@@ -91,6 +92,16 @@ export default async function AdminOrdersPage({
       {tabs}
       <OrderPolling refreshedAt={nowIso} timezone={result.timezone} />
       <OrderFilters filters={result.filters} />
+      {result.newOrderCount ? (
+        <p className="mb-4 text-sm" role="status">
+          <Link
+            href="/admin/orders?view=all&status=NEW"
+            className="text-primary inline-flex min-h-11 items-center font-semibold"
+          >
+            Nove porudžbine: {result.newOrderCount}. Pogledaj najnovije.
+          </Link>
+        </p>
+      ) : null}
       <div className="mt-6">
         <OrdersHistory result={result} nowIso={nowIso} />
         <OrdersPagination

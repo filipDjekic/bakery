@@ -1,14 +1,7 @@
 import { z } from 'zod';
+import { PUBLIC_ORDER_STATUSES } from '../types/order.ts';
 
-const status = z.enum([
-  'NEW',
-  'ACCEPTED',
-  'IN_PREPARATION',
-  'READY',
-  'LATE',
-  'COMPLETED',
-  'CANCELLED',
-]);
+const status = z.enum(PUBLIC_ORDER_STATUSES);
 
 export const orderStatusChangeSchema = z
   .object({

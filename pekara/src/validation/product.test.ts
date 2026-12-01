@@ -31,6 +31,15 @@ test('rejects fractional and out-of-range prices', () => {
   );
 });
 
+test('rejects missing and empty required number fields', () => {
+  for (const field of ['priceMinor', 'sortOrder'] as const)
+    for (const value of ['', ' ', null, undefined, '1.1'])
+      assert.equal(
+        productMutationSchema.safeParse({ ...valid, [field]: value }).success,
+        false,
+      );
+});
+
 test('rejects malformed categories and markup descriptions', () => {
   assert.equal(
     productMutationSchema.safeParse({ ...valid, categoryId: 'category' })

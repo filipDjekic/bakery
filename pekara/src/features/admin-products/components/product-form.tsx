@@ -1,7 +1,13 @@
 'use client';
 import { usePreservedFormAction } from '@/lib/use-preserved-form-action';
 
-import Image from 'next/image';
+import { upload } from '@vercel/blob/client';
+import { ProductImageInput } from './product-image-input';
+import { prepareProductImage } from '../actions/prepare-product-image';
+import { productValuesFromFormData } from '../actions/product-form-values';
+import { productMutationSchema } from '@/validation/product';
+import { fieldErrors } from '@/lib/field-errors';
+import { PRODUCT_IMAGE_LIMITS, PRODUCT_LIMITS } from '@/config/limits';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { slugCandidate } from '@/lib/slug';
 import { SALE_UNITS } from '@/config/sale-units';
@@ -26,16 +32,59 @@ export function ProductForm({ categories, product }: ProductFormProps) {
   const router = useRouter();
   const [name, setName] = useState(product?.name ?? '');
   const [active, setActive] = useState(product?.isActive ?? true);
-  const [preview, setPreview] = useState<string | null>(null);
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview);
-    },
-    [preview],
-  );
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const action = product ? updateProductAction : createProductAction;
   const [state, formAction, pending] = usePreservedFormAction(
-    action,
+    async (previous, data) => {
+      const parsed = productMutationSchema.safeParse(
+        productValuesFromFormData(data),
+      );
+      if (!parsed.success)
+        return {
+          status: 'error' as const,
+          message: 'Proverite podatke proizvoda.',
+          fieldErrors: fieldErrors(parsed.error.issues),
+        };
+      const file = data.get('image');
+      if (file instanceof File && file.size) {
+        if (
+          file.size > PRODUCT_IMAGE_LIMITS.maximumBytes ||
+          !PRODUCT_IMAGE_LIMITS.allowedMimeTypes.some(
+            (mime) => mime === file.type,
+          )
+        )
+          return {
+            status: 'error' as const,
+            message: 'Izaberite JPEG, PNG ili WebP do 10 MiB.',
+            fieldErrors: { image: 'Izaberite JPEG, PNG ili WebP do 10 MiB.' },
+          };
+        setUploadProgress(0);
+        try {
+          const pathname = await prepareProductImage();
+          await upload(pathname, file, {
+            access: 'private',
+            handleUploadUrl: '/api/admin/product-images',
+            contentType: file.type,
+            multipart: false,
+            onUploadProgress: (event) =>
+              setUploadProgress(Math.round(event.percentage)),
+          });
+          data.set('stagedImage', pathname);
+        } catch {
+          return {
+            status: 'error' as const,
+            message: 'Otpremanje slike nije uspelo. Pokušajte ponovo.',
+            fieldErrors: {
+              image: 'Otpremanje slike nije uspelo. Pokušajte ponovo.',
+            },
+          };
+        } finally {
+          setUploadProgress(null);
+        }
+      }
+      data.delete('image');
+      return action(previous, data);
+    },
     initialProductActionState,
     product ? undefined : 'Proizvod je kreiran.',
   );
@@ -74,7 +123,7 @@ export function ProductForm({ categories, product }: ProductFormProps) {
           </span>
           <Input
             required
-            maxLength={120}
+            maxLength={PRODUCT_LIMITS.name}
             id="name"
             aria-labelledby="name-label"
             aria-invalid={Boolean(error('name'))}
@@ -176,6 +225,8 @@ export function ProductForm({ categories, product }: ProductFormProps) {
           <Input
             required
             step={1}
+            min={PRODUCT_LIMITS.minimumSortOrder}
+            max={PRODUCT_LIMITS.maximumSortOrder}
             type="number"
             id="sortOrder"
             aria-labelledby="sortOrder-label"
@@ -254,39 +305,22 @@ export function ProductForm({ categories, product }: ProductFormProps) {
           </span>
         </label>
       </div>
-      <label className="block space-y-2">
-        <span id="image-label" className="font-semibold">
-          Slika (obavezna za aktivan proizvod){' '}
-          {product ? '(ostavite prazno da ostane postojeća)' : ''}
-        </span>
-        <Input
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            setPreview(file ? URL.createObjectURL(file) : null);
-          }}
-          required={!product && active}
-          type="file"
-          id="image"
-          aria-labelledby="image-label"
-          aria-invalid={Boolean(error('image'))}
-          aria-describedby={error('image') ? 'image-error' : undefined}
-          name="image"
-          accept="image/jpeg,image/png,image/webp"
-        />
-        {feedback('image')}
-        <span className="text-muted block text-xs">
-          JPEG, PNG ili WebP, najviše 3 MB.
-        </span>
-      </label>
-      {preview || product?.imageUrl ? (
-        <Image
-          unoptimized
-          src={preview ?? product?.imageUrl ?? ''}
-          width={320}
-          height={240}
-          alt="Pregled slike proizvoda"
-          className="aspect-[4/3] rounded-xl object-cover"
-        />
+      <ProductImageInput
+        existingUrl={product?.imageUrl}
+        active={active}
+        error={error('image')}
+        pending={pending}
+      />
+      {uploadProgress !== null ? (
+        <div role="status" className="space-y-1 text-sm">
+          <p>Otpremanje slike: {uploadProgress}%</p>
+          <progress
+            aria-label="Otpremanje slike"
+            value={uploadProgress}
+            max={100}
+            className="w-full"
+          />
+        </div>
       ) : null}
       <div className="flex flex-wrap gap-6">
         <label className="flex items-center gap-2">

@@ -7,7 +7,7 @@ import {
   getAdminCategoryOptions,
 } from '@/server/queries/admin-products';
 import { ListFilters } from '@/components/ui/list-filters';
-import { ListPagination } from '@/components/ui/list-pagination';
+import { AdminPagination } from '@/components/ui/admin-pagination';
 import { getPickupBakerySettings } from '@/server/repositories/bakery-settings';
 import type { SearchParams } from '@/lib/list-query';
 
@@ -62,7 +62,8 @@ export default async function AdminProductsPage({
         ]}
       />
       <ProductsTable products={result.items} timezone={settings.timezone} />
-      <ListPagination
+      <AdminPagination
+        resource="proizvoda"
         pathname="/admin/products"
         pagination={result.pagination}
         filters={result.filters}

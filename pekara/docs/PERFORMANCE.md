@@ -3,8 +3,9 @@
 ## Izmereni profil od 24. novembra 2026.
 
 Konsolidovani rezultati, sirovi sanitizovani JSON uzorci, metodologija i tačne
-Windows CMD komande nalaze se u [PERFORMANCE_REPORT.md](../../PERFORMANCE_REPORT.md)
-i `performance-results/`. Lokalni produkcioni režim pokreće se preko
+Windows CMD komande opisane su u ovom dokumentu, a sačuvani sirovi rezultati u
+`performance-results/`. Raniji `PERFORMANCE_REPORT.md` nije prisutan u ovom
+checkout-u. Lokalni produkcioni režim pokreće se preko
 `build:local` / `start:local`; strogi deployment preflight ostaje odvojen.
 
 Potvrđene izmene: React `cache()` deduplikuje čitanje trenutnog korisnika samo

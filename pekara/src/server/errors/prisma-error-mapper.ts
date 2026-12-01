@@ -1,15 +1,8 @@
+import { databaseErrorCode } from '../database/constraint-error.ts';
 import { AppError } from './app-error.ts';
 
-function databaseCode(error: unknown): string | undefined {
-  if (!(error instanceof Error)) return undefined;
-  const direct = error as Error & { code?: unknown };
-  const cause = error.cause as { code?: unknown } | undefined;
-  const code = cause?.code ?? direct.code;
-  return typeof code === 'string' ? code : undefined;
-}
-
 export function mapPrismaError(error: unknown): AppError | null {
-  const code = databaseCode(error);
+  const code = databaseErrorCode(error);
   if (!code) return null;
   if (code === '23505' || code === 'P2002')
     return new AppError({ code: 'DUPLICATE_RESOURCE', cause: error });

@@ -12,6 +12,11 @@ const plainText = z
   .max(PRODUCT_LIMITS.description, 'Opis je predugačak.')
   .refine((value) => !/[<>]/.test(value), 'Opis mora biti običan tekst.');
 
+const requiredNumber = (value: unknown) =>
+  value === null || (typeof value === 'string' && !value.trim())
+    ? Number.NaN
+    : value;
+
 export { normalizeSlug as normalizeProductSlug } from '../lib/slug.ts';
 
 export const productMutationSchema = z.object({
@@ -20,6 +25,7 @@ export const productMutationSchema = z.object({
     .trim()
     .min(1, 'Naziv je obavezan.')
     .max(PRODUCT_LIMITS.name, 'Naziv je predugačak.')
+    .refine((name) => !/[<>]/.test(name), 'Naziv mora biti običan tekst.')
     .refine(
       (name) => normalizeSlug(name).length > 0,
       'Naziv mora sadržati slova ili brojeve za URL.',
@@ -39,17 +45,23 @@ export const productMutationSchema = z.object({
     .max(500)
     .refine((v) => !/[<>]/.test(v), 'Unesite običan tekst.')
     .optional(),
-  priceMinor: z.coerce
-    .number({ error: 'Unesite ispravnu cenu u RSD sa najviše dve decimale.' })
-    .int('Cena mora biti ceo broj para.')
-    .min(0, 'Cena ne može biti negativna.')
-    .max(PRODUCT_LIMITS.maximumPriceMinor, 'Cena je previsoka.'),
+  priceMinor: z.preprocess(
+    requiredNumber,
+    z.coerce
+      .number({ error: 'Unesite ispravnu cenu u RSD sa najviše dve decimale.' })
+      .int('Cena mora biti ceo broj para.')
+      .min(0, 'Cena ne može biti negativna.')
+      .max(PRODUCT_LIMITS.maximumPriceMinor, 'Cena je previsoka.'),
+  ),
   categoryId: z.string().uuid('Kategorija nije validna.'),
-  sortOrder: z.coerce
-    .number()
-    .int('Redosled mora biti ceo broj.')
-    .min(PRODUCT_LIMITS.minimumSortOrder)
-    .max(PRODUCT_LIMITS.maximumSortOrder),
+  sortOrder: z.preprocess(
+    requiredNumber,
+    z.coerce
+      .number()
+      .int('Redosled mora biti ceo broj.')
+      .min(PRODUCT_LIMITS.minimumSortOrder)
+      .max(PRODUCT_LIMITS.maximumSortOrder),
+  ),
   isActive: z.boolean(),
   isAvailable: z.boolean(),
 });

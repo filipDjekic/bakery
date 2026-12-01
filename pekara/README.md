@@ -60,4 +60,13 @@ pnpm.cmd --config.verify-deps-before-run=false run test --maxWorkers=2
 Integracioni/E2E testovi resetuju samo eksplicitno dozvoljenu loopback `*_test`
 bazu iz `.env.test`. Nikad ih ne usmeravati na postojeću razvojnu bazu.
 Docker je opcioni način pokretanja izolovanog test PostgreSQL-a.
-Detaljna merenja i komande: [../PERFORMANCE_REPORT.md](../PERFORMANCE_REPORT.md).
+Detaljna merenja i komande: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+# Product management reference
+
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the application boundaries and
+[PRODUCT_MANAGEMENT_REPORT.md](docs/PRODUCT_MANAGEMENT_REPORT.md) for product
+creation, image processing, admin pagination and the responsive catalog, and
+[IMAGE_STORAGE.md](docs/IMAGE_STORAGE.md) for the separate private staging store
+required when image uploads are enabled. Verification evidence is recorded in
+[PRODUCT_MANAGEMENT_REPORT.md](docs/PRODUCT_MANAGEMENT_REPORT.md).

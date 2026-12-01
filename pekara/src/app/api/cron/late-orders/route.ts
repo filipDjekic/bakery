@@ -22,7 +22,7 @@ export async function GET(request: Request) {
       batch < 8 && Date.now() - started < 45_000;
       batch += 1
     ) {
-      const result = await processLateOrders();
+      const result = await processLateOrders(new Date(), 250, started + 45_000);
       processed += result.processed;
       hasMore = result.hasMore;
       if (!result.hasMore) break;

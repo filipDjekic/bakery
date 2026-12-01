@@ -11,9 +11,7 @@ export async function retryOrderNotifications(
   await authorize();
   if (!z.string().uuid().safeParse(id).success)
     throw new AppError({ code: 'VALIDATION_ERROR' });
-  const order = await db.orm.public.Order.include('items')
-    .where({ id })
-    .first();
+  const order = await db.orm.public.Order.select('id').where({ id }).first();
   if (!order) throw new AppError({ code: 'NOT_FOUND' });
   await deliverOrderNotifications({ orderId: id });
   const deliveries = await db.orm.public.OrderNotificationDelivery.where({

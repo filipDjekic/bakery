@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { CategoriesTable } from '@/features/categories/components/categories-table';
 import { getAdminCategoriesPage } from '@/server/queries/admin-categories';
 import { ListFilters } from '@/components/ui/list-filters';
-import { ListPagination } from '@/components/ui/list-pagination';
+import { AdminPagination } from '@/components/ui/admin-pagination';
 import { getPickupBakerySettings } from '@/server/repositories/bakery-settings';
 import type { SearchParams } from '@/lib/list-query';
 
@@ -47,7 +47,8 @@ export default async function AdminCategoriesPage({
         ]}
       />
       <CategoriesTable categories={result.items} timezone={settings.timezone} />
-      <ListPagination
+      <AdminPagination
+        resource="kategorija"
         pathname="/admin/categories"
         pagination={result.pagination}
         filters={{ q: result.filters.q, active: result.filters.active }}

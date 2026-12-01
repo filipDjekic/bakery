@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
 import { before, after, test } from 'node:test';
 import { db } from '../../src/prisma/db.ts';
 import { createOrder } from '../../src/server/services/create-order.ts';
@@ -266,4 +267,81 @@ test('a stale delivery attempt cannot overwrite a successful reclaimed lease', a
   await first;
   assert.equal((await row(order.orderId))?.status, 'SENT');
   assert.equal((await row(order.orderId))?.attempts, 2);
+});
+
+test('cron retries only eligible recipients and preserves a sibling in backoff', async () => {
+  const { order } = await draft();
+  const customer = (await row(order.orderId))!;
+  // Reuse a valid immutable payload; senders are the provider boundary in this test.
+  await db.orm.public.OrderNotificationDelivery.create({
+    orderId: order.orderId,
+    recipientType: 'bakery' as Varchar<16>,
+    status: 'FAILED',
+    attempts: 2,
+    payload: customer.payload,
+    lastErrorCode: 'EMAIL_DELIVERY_FAILED' as Varchar<80>,
+    updatedAt: new Date(Date.now() - 90_000).toISOString(),
+  });
+  await db.orm.public.OrderNotificationDelivery.where({
+    id: customer.id,
+  }).updateAll({ updatedAt: new Date(Date.now() - 120_000).toISOString() });
+  let bakeryCalls = 0;
+  await recoverOrderNotifications(new Date(), {
+    sendCustomer: async () => 'sent',
+    sendBakery: async () => {
+      bakeryCalls++;
+      return 'sent';
+    },
+  });
+  assert.equal(bakeryCalls, 0);
+  assert.equal(
+    (
+      await db.orm.public.OrderNotificationDelivery.where({
+        id: customer.id,
+      }).first()
+    )?.status,
+    'SENT',
+  );
+  const bakery = await db.orm.public.OrderNotificationDelivery.where({
+    orderId: order.orderId,
+    recipientType: 'bakery' as Varchar<16>,
+  }).first();
+  assert.equal(bakery?.status, 'FAILED');
+  assert.equal(bakery?.attempts, 2);
+});
+
+test('expired cron deadlines cannot start notification claims or late-order writes', async () => {
+  const { order } = await draft();
+  await db.orm.public.OrderNotificationDelivery.where({
+    orderId: order.orderId,
+  }).updateAll({ updatedAt: new Date(Date.now() - 120_000).toISOString() });
+  let calls = 0;
+  const senders: OrderSenders = {
+    sendCustomer: async () => {
+      calls++;
+      return 'sent';
+    },
+    sendBakery: async () => 'skipped',
+  };
+  const deadline = Date.now() - 1;
+  await deliverOrderNotifications({ orderId: order.orderId }, senders, {
+    deadline,
+  });
+  assert.deepEqual(
+    await recoverOrderNotifications(new Date(), senders, deadline),
+    { recovered: 0, scanned: 0 },
+  );
+  assert.equal(calls, 0);
+  assert.equal((await row(order.orderId))?.attempts, 0);
+  const result = await processLateOrders(
+    new Date('2026-09-16T12:00:00.000Z'),
+    250,
+    deadline,
+  );
+  assert.equal(result.processed, 0);
+  assert.equal(result.hasMore, true);
+  const unchanged = await db.orm.public.Order.where({
+    id: order.orderId,
+  }).first();
+  assert.equal(unchanged?.lateDiscountAt, null);
 });

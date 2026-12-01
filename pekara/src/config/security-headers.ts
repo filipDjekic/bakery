@@ -11,7 +11,7 @@ export function createContentSecurityPolicy(
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com",
     "font-src 'self' data:",
-    `connect-src 'self' https://*.ingest.sentry.io https://*.ingest.us.sentry.io${environment === 'development' ? ' ws: wss:' : ''}`,
+    `connect-src 'self' https://blob.vercel-storage.com https://*.blob.vercel-storage.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io${environment === 'development' ? ' ws: wss:' : ''}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "media-src 'self'",

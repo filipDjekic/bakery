@@ -12,29 +12,30 @@ import { replaceProductImage } from '../../../server/services/replace-product-im
 import { updateProduct } from '../../../server/services/update-product.ts';
 import { productActionError } from './product-action-error.ts';
 import type { ProductActionState } from './product-action-state.ts';
+import { productValuesFromFormData } from './product-form-values.ts';
 import {
-  optionalImageFromFormData,
-  productValuesFromFormData,
-} from './product-form-values.ts';
-import { uploadProductImage } from './upload-product-image.ts';
+  deleteStagedImage,
+  storeStagedProductImage,
+} from '../../../server/images/staged-product-image.ts';
 
 export async function updateProductAction(
   _previous: ProductActionState,
   formData: FormData,
 ): Promise<ProductActionState> {
+  let userId: string | undefined;
+  const stagedPath = String(formData.get('stagedImage') ?? '');
   try {
-    await requireAdmin();
+    userId = (await requireAdmin()).id;
     const id = String(formData.get('id') ?? '');
     const expectedUpdatedAt = String(formData.get('expectedUpdatedAt') ?? '');
     const values = productValuesFromFormData(formData);
-    const changeSlug = formData.get('changeSlug') === 'on';
-    const file = optionalImageFromFormData(formData);
-    const result = file
+    const removeImage = formData.get('removeImage') === 'on';
+    const result = stagedPath
       ? await replaceProductImage({
-          upload: () => uploadProductImage(file),
+          upload: () => storeStagedProductImage(stagedPath, userId!),
           updateDatabase: async (image) => {
             const updated = await updateProduct(
-              { ...values, id, expectedUpdatedAt, changeSlug, image },
+              { ...values, id, expectedUpdatedAt, image },
               async () => undefined,
             );
             return { value: updated, oldPathname: updated.oldImagePathname };
@@ -42,9 +43,24 @@ export async function updateProductAction(
           storage: vercelBlobStorage,
         })
       : await updateProduct(
-          { ...values, id, expectedUpdatedAt, changeSlug },
+          {
+            ...values,
+            id,
+            expectedUpdatedAt,
+            ...(removeImage ? { image: null } : {}),
+          },
           async () => undefined,
         );
+    if (removeImage && !stagedPath && result.oldImagePathname) {
+      try {
+        await vercelBlobStorage.delete(result.oldImagePathname);
+      } catch (error) {
+        console.error('Old product image cleanup failed after removal.', {
+          pathname: result.oldImagePathname,
+          error,
+        });
+      }
+    }
     updateTag(PUBLIC_CACHE_TAGS.catalog);
     updateTag(productCacheTag(id));
     revalidatePath('/');
@@ -55,5 +71,7 @@ export async function updateProductAction(
     return { status: 'success', message: 'Proizvod je sačuvan.' };
   } catch (error) {
     return productActionError(error);
+  } finally {
+    if (stagedPath && userId) await deleteStagedImage(stagedPath, userId);
   }
 }

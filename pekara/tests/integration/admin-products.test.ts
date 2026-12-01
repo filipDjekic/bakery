@@ -5,6 +5,7 @@ import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
 
 import { db } from '../../src/prisma/db.ts';
 import { getAdminProducts } from '../../src/server/queries/admin-products.ts';
+import { getPublicCatalog } from '../../src/server/queries/catalog.ts';
 import type {
   BlobStorage,
   StoredProductImage,
@@ -108,6 +109,48 @@ test('creates a product and admin list includes active and inactive records', as
     rows.some(
       (row) => row.id === inactive.id && !row.isActive && !row.categoryIsActive,
     ),
+  );
+});
+
+test('persists every supported field, transliterates Cyrillic and exposes active creations publicly', async () => {
+  const created = await createProduct(
+    {
+      ...input(),
+      name: `Ђеврек Љути ${run}`,
+      unitLabel: 'kilogram',
+      allergenInfo: 'Sadrži susam.',
+      sortOrder: -1,
+      priceMinor: 29,
+    },
+    { authorize },
+  );
+  productIds.push(created.id);
+  const stored = await db.orm.public.Product.where({ id: created.id }).first();
+  assert.ok(stored);
+  assert.match(stored.slug, /^djevrek-ljuti-/);
+  assert.equal(stored.priceMinor, 29);
+  assert.equal(stored.unitLabel, 'kilogram');
+  assert.equal(stored.allergenInfo, 'Sadrži susam.');
+  assert.equal(stored.imagePathname, image.pathname);
+  assert.equal(
+    (await getPublicCatalog()).categories
+      .flatMap((c) => c.products)
+      .some((p) => p.id === created.id),
+    true,
+  );
+  await updateProduct(
+    { ...input(), id: created.id, name: 'Drugo ime', isActive: false },
+    authorize,
+  );
+  assert.equal(
+    (await db.orm.public.Product.where({ id: created.id }).first())?.slug,
+    created.slug,
+  );
+  assert.equal(
+    (await getPublicCatalog()).categories
+      .flatMap((c) => c.products)
+      .some((p) => p.id === created.id),
+    false,
   );
 });
 

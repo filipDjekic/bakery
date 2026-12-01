@@ -1,6 +1,7 @@
+import { isUniqueConstraintError } from '../database/constraint-error.ts';
 import 'server-only';
 
-import type { Varchar } from '@prisma/orm-postgres/target/codec-types';
+import { varchar } from '../database/varchar.ts';
 import type { ZodIssue } from 'zod';
 
 import { slugCandidate } from '../../lib/slug.ts';
@@ -33,18 +34,8 @@ export class CategoryDomainError extends Error {
   }
 }
 
-function varchar<N extends number>(value: string, maxLength: N): Varchar<N> {
-  if (value.length > maxLength)
-    throw new Error(`Value exceeds varchar(${maxLength}).`);
-  return value as Varchar<N>;
-}
-
 function isSlugConflict(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const cause = error.cause as { code?: unknown } | undefined;
-  return (
-    cause?.code === '23505' && /category.*slug|slug.*key/i.test(error.message)
-  );
+  return isUniqueConstraintError(error, 'category_slug_key');
 }
 
 export async function createCategory(

@@ -1,8 +1,7 @@
 'use server';
 
-import { revalidatePath, updateTag } from 'next/cache';
+import { invalidatePickupSettings } from '../../../server/cache/invalidate-catalog.ts';
 import { requireAdmin } from '../../../server/auth/authorization.ts';
-import { PUBLIC_CACHE_TAGS } from '../../../server/cache/tags.ts';
 import { updateOrderSettings } from '../../../server/services/settings.ts';
 import { settingsActionError } from './settings-action-error.ts';
 import type { SettingsActionState } from './settings-action-state.ts';
@@ -25,11 +24,7 @@ export async function updateOrderSettingsAction(
       },
       async () => undefined,
     );
-    updateTag(PUBLIC_CACHE_TAGS.settings);
-    revalidatePath('/');
-    revalidatePath('/checkout');
-    revalidatePath('/api/pickup-slots');
-    revalidatePath('/admin/settings');
+    invalidatePickupSettings();
     return {
       status: 'success',
       message: 'Operativna podešavanja su sačuvana.',

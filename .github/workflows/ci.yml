@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Lint, typecheck, unit tests and build
+    name: Format, lint, typecheck, unit tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -24,9 +24,9 @@ jobs:
       APP_URL: http://127.0.0.1:3000
       BETTER_AUTH_SECRET: ci-only-auth-secret-with-at-least-32-characters
       RATE_LIMIT_HMAC_SECRET: ci-only-rate-limit-secret-with-at-least-32-characters
-      ALLOW_INTEGRATION_DB_RESET: "true"
+      ALLOW_INTEGRATION_DB_RESET: 'true'
       TRUSTED_PROXY_MODE: local
-      EMAIL_ENABLED: "false"
+      EMAIL_ENABLED: 'false'
       SENTRY_ENVIRONMENT: ci
       NEXT_PUBLIC_SENTRY_ENVIRONMENT: ci
     services:
@@ -66,6 +66,9 @@ jobs:
           git diff --exit-code -- src/prisma/contract.json src/prisma/contract.d.ts
           pnpm schema:check
           pnpm migration:check
+
+      - name: Check formatting
+        run: pnpm format:check
 
       - name: Lint
         run: pnpm lint

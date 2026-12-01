@@ -74,20 +74,47 @@ export async function getAdminProductsPage(
   const pagination = paginationFor(
     count.count,
     Array.isArray(input.page) ? input.page[0] : input.page,
+    Array.isArray(input.pageSize) ? input.pageSize[0] : input.pageSize,
   );
-  const rows = await query
-    .include('category', (category) => category.select('name', 'isActive'))
-    .orderBy((product) => product.updatedAt.desc())
-    .orderBy((product) => product.id.asc())
-    .offset((pagination.page - 1) * pagination.pageSize)
-    .limit(pagination.pageSize)
-    .all();
+  // Prisma Next's ORM cannot order by a related category field. Use its typed
+  // parameterized SQL lane for this join; pagination still runs in PostgreSQL.
+  const p = db.sql.public.product.columns;
+  const c = db.sql.public.category.columns;
+  const rows = await db.runtime().query(
+    db.raw.sql`
+    SELECT p."id", p."name", p."slug", p."priceMinor", p."imageUrl",
+      p."imageWidth", p."imageHeight", p."isActive", p."isAvailable", p."updatedAt",
+      c."name" AS "categoryName", c."isActive" AS "categoryIsActive"
+    FROM "public"."product" p JOIN "public"."category" c ON c."id" = p."categoryId"
+    WHERE (${!filters.q} OR p."name" ILIKE ${containsPattern(filters.q)})
+      AND (${!filters.active} OR p."isActive" = ${filters.active === 'true'})
+      AND (${!filters.available} OR p."isAvailable" = ${filters.available === 'true'})
+      AND (${!filters.category} OR p."categoryId" = ${filters.category ?? '00000000-0000-0000-0000-000000000000'}::uuid)
+    ORDER BY c."sortOrder", p."sortOrder", p."name", p."id"
+    OFFSET ${(pagination.page - 1) * pagination.pageSize} LIMIT ${pagination.pageSize}
+  `
+      .returnsRow({
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        priceMinor: p.priceMinor,
+        imageUrl: p.imageUrl,
+        imageWidth: p.imageWidth,
+        imageHeight: p.imageHeight,
+        isActive: p.isActive,
+        isAvailable: p.isAvailable,
+        updatedAt: p.updatedAt,
+        categoryName: c.name,
+        categoryIsActive: c.isActive,
+      })
+      .build(),
+  );
   const items: AdminProductRow[] = rows.map((product) => ({
     id: product.id,
     name: product.name,
     slug: product.slug,
-    categoryName: product.category.name,
-    categoryIsActive: product.category.isActive,
+    categoryName: product.categoryName,
+    categoryIsActive: product.categoryIsActive,
     priceMinor: product.priceMinor,
     imageUrl: product.imageUrl,
     imageWidth: product.imageWidth,
@@ -96,7 +123,7 @@ export async function getAdminProductsPage(
     isAvailable: product.isAvailable,
     updatedAt: new Date(product.updatedAt).toISOString(),
   }));
-  return { items, pagination, filters };
+  return { items, ...pagination, pagination, filters };
 }
 
 export async function getAdminCategoryOptions(
@@ -106,6 +133,7 @@ export async function getAdminCategoryOptions(
   return db.orm.public.Category.select('id', 'name', 'isActive')
     .orderBy((category) => category.sortOrder.asc())
     .orderBy((category) => category.name.asc())
+    .orderBy((category) => category.id.asc())
     .all();
 }
 

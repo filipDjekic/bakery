@@ -237,3 +237,38 @@ it('an ambiguous submission survives remount and can be checked even after its s
   await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1));
   expect(vi.mocked(createOrderRequest).mock.calls[1]![0]).toEqual(original);
 });
+
+it('an unmounted submission cannot clear pending recovery or consume the remounted cart', async () => {
+  const response =
+    Promise.withResolvers<Awaited<ReturnType<typeof createOrderRequest>>>();
+  vi.mocked(createOrderRequest).mockReturnValueOnce(response.promise);
+  const user = await fill();
+  await user.click(submit());
+  await waitFor(() => expect(createOrderRequest).toHaveBeenCalledTimes(1));
+  const original = vi.mocked(createOrderRequest).mock.calls[0]![0];
+  const { cleanup } = await import('@testing-library/react');
+  cleanup();
+  render(<CheckoutForm pickupAvailability={availability} />);
+  const retry = await screen.findByRole('button', {
+    name: 'Proveri poslatu porudžbinu',
+  });
+  const confirmation = {
+    orderId: crypto.randomUUID(),
+    orderNumber: 'T',
+    status: 'NEW' as const,
+    pickupAt: slot.value,
+    totalMinor: 100,
+    currencyCode: 'RSD',
+  };
+  await act(async () => response.resolve(confirmation));
+  expect(useCartStore.getState().items).toHaveLength(1);
+  expect(mocks.push).not.toHaveBeenCalled();
+  expect(
+    window.sessionStorage.getItem('bakery:checkout-pending'),
+  ).not.toBeNull();
+  vi.mocked(createOrderRequest).mockResolvedValueOnce(confirmation);
+  await user.click(retry);
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(createOrderRequest).mock.calls[1]![0]).toEqual(original);
+  expect(useCartStore.getState().items).toHaveLength(0);
+});

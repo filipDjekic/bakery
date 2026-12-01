@@ -9,7 +9,7 @@ export function OrderFilters({
   return (
     <ListFilters
       key={JSON.stringify(filters)}
-      searchLabel="Broj porudžbine"
+      searchLabel="Broj, ime kupca ili telefon"
       fields={[
         {
           name: 'status',
