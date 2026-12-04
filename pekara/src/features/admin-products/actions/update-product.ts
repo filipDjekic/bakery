@@ -8,31 +8,45 @@ import {
   PUBLIC_CACHE_TAGS,
 } from '../../../server/cache/tags.ts';
 import { vercelBlobStorage } from '../../../server/images/blob-storage.ts';
-import { replaceProductImage } from '../../../server/services/replace-product-image.ts';
-import { updateProduct } from '../../../server/services/update-product.ts';
+import {
+  deleteUnreferencedProductImage,
+  replaceProductImage,
+} from '../../../server/services/replace-product-image.ts';
+import {
+  assertProductImageUpdateVersion,
+  updateProduct,
+} from '../../../server/services/update-product.ts';
+import { productMutationSchema } from '../../../validation/product.ts';
+import { ProductDomainError } from '../../../server/services/product-mutation.ts';
 import { productActionError } from './product-action-error.ts';
 import type { ProductActionState } from './product-action-state.ts';
 import { productValuesFromFormData } from './product-form-values.ts';
-import {
-  deleteStagedImage,
-  storeStagedProductImage,
-} from '../../../server/images/staged-product-image.ts';
+import { storeProductImage } from '../../../server/images/upload-product-image.ts';
+import { productImageFile } from '../../../server/images/validate-product-image.ts';
 
 export async function updateProductAction(
   _previous: ProductActionState,
   formData: FormData,
 ): Promise<ProductActionState> {
-  let userId: string | undefined;
-  const stagedPath = String(formData.get('stagedImage') ?? '');
   try {
-    userId = (await requireAdmin()).id;
+    await requireAdmin();
     const id = String(formData.get('id') ?? '');
     const expectedUpdatedAt = String(formData.get('expectedUpdatedAt') ?? '');
     const values = productValuesFromFormData(formData);
+    const validation = productMutationSchema.safeParse(values);
+    if (!validation.success)
+      throw new ProductDomainError(
+        'VALIDATION_ERROR',
+        'Proverite podatke proizvoda.',
+        validation.error.issues,
+      );
+    const file = productImageFile(formData);
     const removeImage = formData.get('removeImage') === 'on';
-    const result = stagedPath
+    if (file) await assertProductImageUpdateVersion(id, expectedUpdatedAt);
+    const result = file
       ? await replaceProductImage({
-          upload: () => storeStagedProductImage(stagedPath, userId!),
+          upload: () =>
+            storeProductImage(file, { authorize: async () => undefined }),
           updateDatabase: async (image) => {
             const updated = await updateProduct(
               { ...values, id, expectedUpdatedAt, image },
@@ -51,16 +65,11 @@ export async function updateProductAction(
           },
           async () => undefined,
         );
-    if (removeImage && !stagedPath && result.oldImagePathname) {
-      try {
-        await vercelBlobStorage.delete(result.oldImagePathname);
-      } catch (error) {
-        console.error('Old product image cleanup failed after removal.', {
-          pathname: result.oldImagePathname,
-          error,
-        });
-      }
-    }
+    if (removeImage && !file && result.oldImagePathname)
+      await deleteUnreferencedProductImage(
+        result.oldImagePathname,
+        vercelBlobStorage,
+      );
     updateTag(PUBLIC_CACHE_TAGS.catalog);
     updateTag(productCacheTag(id));
     revalidatePath('/');
@@ -71,7 +80,5 @@ export async function updateProductAction(
     return { status: 'success', message: 'Proizvod je sačuvan.' };
   } catch (error) {
     return productActionError(error);
-  } finally {
-    if (stagedPath && userId) await deleteStagedImage(stagedPath, userId);
   }
 }

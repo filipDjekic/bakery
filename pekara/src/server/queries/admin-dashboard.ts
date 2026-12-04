@@ -47,13 +47,15 @@ async function countByStatus(
 }
 
 export async function getAdminDashboard({
-  now = DateTime.utc(),
+  now,
   authorize = requireStaff,
 }: AdminDashboardOptions = {}): Promise<AdminDashboardData> {
   await authorize();
 
   const settings = await getPickupBakerySettings();
-  const localToday = now.setZone(settings.timezone).startOf('day');
+  const localToday = (now ?? DateTime.utc())
+    .setZone(settings.timezone)
+    .startOf('day');
 
   if (!localToday.isValid) {
     throw new Error('Bakery timezone is invalid.');

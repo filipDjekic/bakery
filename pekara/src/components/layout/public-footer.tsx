@@ -1,5 +1,6 @@
 import { Clock3, MapPin, Phone, Wheat } from 'lucide-react';
 import Link from 'next/link';
+import { connection } from 'next/server';
 
 import { focusRingInsetClassName } from '@/components/ui/focus';
 import { cn } from '@/lib/cn';
@@ -34,6 +35,9 @@ function hoursLabel(
 
 export async function PublicFooter() {
   const settings = await getPublicChromeSettings();
+  // Settings can be absent, so their live opening-hours calculation may not run.
+  // The footer still owns a request-time clock read inside its Suspense boundary.
+  await connection();
   const currentYear = new Date().getFullYear();
 
   return (

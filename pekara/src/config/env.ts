@@ -59,9 +59,6 @@ const runtimeEnvSchema = z
     RATE_LIMIT_HMAC_SECRET: optionalSecret('RATE_LIMIT_HMAC_SECRET'),
     CRON_SECRET: optionalSecret('CRON_SECRET'),
     BLOB_READ_WRITE_TOKEN: optionalSecret('BLOB_READ_WRITE_TOKEN'),
-    BLOB_STAGING_READ_WRITE_TOKEN: optionalSecret(
-      'BLOB_STAGING_READ_WRITE_TOKEN',
-    ),
     RESEND_API_KEY: optionalSecret('RESEND_API_KEY'),
     EMAIL_FROM: optionalSecret('EMAIL_FROM'),
     SENTRY_DSN: optionalSecret('SENTRY_DSN'),
@@ -126,10 +123,7 @@ const runtimeEnvSchema = z
     }
     for (const [enabled, keys] of [
       [value.EMAIL_ENABLED, ['RESEND_API_KEY', 'EMAIL_FROM']],
-      [
-        value.BLOB_ENABLED,
-        ['BLOB_READ_WRITE_TOKEN', 'BLOB_STAGING_READ_WRITE_TOKEN'],
-      ],
+      [value.BLOB_ENABLED, ['BLOB_READ_WRITE_TOKEN']],
       [value.SENTRY_ENABLED, ['SENTRY_DSN']],
     ] as const) {
       if (enabled === 'true')

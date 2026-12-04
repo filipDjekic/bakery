@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { DateTime } from 'luxon';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AuthorizationDeniedError, requireAdmin } from '../auth/authorization';
 import type { CurrentUser } from '../auth/current-user';
 import { getAdminCategories } from './admin-categories';
 import { getAdminProducts } from './admin-products';
 import { getAdminSettings } from './admin-settings';
+import { getAdminDashboard } from './admin-dashboard';
 
 const staff: CurrentUser = {
   id: 'staff',
@@ -14,6 +16,21 @@ const staff: CurrentUser = {
 };
 
 describe('admin-only route query boundaries', () => {
+  it('waits for authorization before reading the dashboard clock', async () => {
+    const clock = vi.spyOn(DateTime, 'utc');
+    try {
+      await expect(
+        getAdminDashboard({
+          authorize: async () => {
+            throw new Error('denied');
+          },
+        }),
+      ).rejects.toThrow('denied');
+      expect(clock).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it.each([
     ['products', getAdminProducts],
     ['categories', getAdminCategories],

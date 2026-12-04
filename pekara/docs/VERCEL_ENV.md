@@ -9,24 +9,24 @@ branch.
 Every sensitive value is entered in Vercel, never committed. Production and
 Preview must use independent credentials and databases.
 
-| Variable                         | Production               | Preview               | Browser-visible |
-| -------------------------------- | ------------------------ | --------------------- | --------------- |
-| `DATABASE_URL`                   | production DB            | preview DB            | no              |
-| `APP_URL`                        | canonical HTTPS origin   | preview origin        | no              |
-| `BETTER_AUTH_URL`                | same canonical origin    | preview origin        | no              |
-| `BETTER_AUTH_SECRET`             | unique 32+ random bytes  | different secret      | no              |
-| `RATE_LIMIT_HMAC_SECRET`         | unique 32+ random bytes  | different secret      | no              |
-| `CRON_SECRET`                    | unique 32+ characters    | different secret      | no              |
-| `BLOB_READ_WRITE_TOKEN`          | production store         | preview store/token   | no              |
-| `BLOB_STAGING_READ_WRITE_TOKEN`  | production PRIVATE store | preview PRIVATE store | no              |
-| `SENTRY_DSN`                     | production project/DSN   | preview project/DSN   | no              |
-| `NEXT_PUBLIC_SENTRY_DSN`         | browser DSN              | preview browser DSN   | yes             |
-| `SENTRY_AUTH_TOKEN`              | build scope only         | build scope only      | no              |
-| `SENTRY_ORG`, `SENTRY_PROJECT`   | build metadata           | build metadata        | no              |
-| `SENTRY_ENVIRONMENT`             | `production`             | `preview`             | no              |
-| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `production`             | `preview`             | yes             |
-| `SENTRY_RELEASE`                 | commit SHA/release       | preview commit SHA    | no              |
-| `NEXT_PUBLIC_SENTRY_RELEASE`     | same release             | same preview release  | yes             |
+| Variable                         | Production               | Preview              | Browser-visible |
+| -------------------------------- | ------------------------ | -------------------- | --------------- |
+| `DATABASE_URL`                   | production DB            | preview DB           | no              |
+| `APP_URL`                        | canonical HTTPS origin   | preview origin       | no              |
+| `BETTER_AUTH_URL`                | same canonical origin    | preview origin       | no              |
+| `BETTER_AUTH_SECRET`             | unique 32+ random bytes  | different secret     | no              |
+| `RATE_LIMIT_HMAC_SECRET`         | unique 32+ random bytes  | different secret     | no              |
+| `CRON_SECRET`                    | unique 32+ characters    | different secret     | no              |
+| `BLOB_ENABLED`                   | `true` to enable uploads | opt in independently | no              |
+| `BLOB_READ_WRITE_TOKEN`          | public production store  | public preview store | no              |
+| `SENTRY_DSN`                     | production project/DSN   | preview project/DSN  | no              |
+| `NEXT_PUBLIC_SENTRY_DSN`         | browser DSN              | preview browser DSN  | yes             |
+| `SENTRY_AUTH_TOKEN`              | build scope only         | build scope only     | no              |
+| `SENTRY_ORG`, `SENTRY_PROJECT`   | build metadata           | build metadata       | no              |
+| `SENTRY_ENVIRONMENT`             | `production`             | `preview`            | no              |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `production`             | `preview`            | yes             |
+| `SENTRY_RELEASE`                 | commit SHA/release       | preview commit SHA   | no              |
+| `NEXT_PUBLIC_SENTRY_RELEASE`     | same release             | same preview release | yes             |
 
 Generate auth and HMAC secrets independently with a password manager or CSPRNG.
 Do not reuse a value across environments or purposes. Check copied values for
@@ -43,6 +43,15 @@ leading/trailing whitespace.
    values automatically.
 
 Do not expose server secrets with `NEXT_PUBLIC_` prefixes.
+
+Image storage requires only `BLOB_ENABLED=true` and the public-store token.
+Keep the current public store/URLs; multipart image uploads are capped at 3 MiB,
+with the existing 4 MB action budget and server-side Sharp optimization. No image
+cron, memory change, database migration or extra upload feature is required.
+When uploads are disabled, existing images remain readable and metadata-only
+product edits continue. See [IMAGE_STORAGE.md](IMAGE_STORAGE.md) for setup,
+failure recovery, Preview verification and manual retirement of the former
+private store. Do not retire that store while older deployments still need it.
 
 ## Scheduled late orders
 

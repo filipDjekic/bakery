@@ -4,6 +4,10 @@ import { test } from 'node:test';
 import type { BlobStorage } from '../../src/server/images/blob-storage.ts';
 import { storeProductImage } from '../../src/server/images/upload-product-image.ts';
 import { ProductImageValidationError } from '../../src/server/images/validate-product-image.ts';
+import {
+  PRODUCT_IMAGE_LIMITS,
+  PRODUCT_LIMITS,
+} from '../../src/config/limits.ts';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -59,7 +63,7 @@ test('rejects MIME spoofing, corrupt files and oversized images before storage',
   );
   await assert.rejects(
     () =>
-      storeProductImage(file(new Uint8Array(10 * 1024 * 1024 + 1)), {
+      storeProductImage(file(new Uint8Array(3 * 1024 * 1024 + 1)), {
         authorize,
         storage,
       }),
@@ -97,4 +101,29 @@ test('authorizes before reading or uploading and propagates storage failure', as
     /storage unavailable/,
   );
   assert.equal(uploads, 1);
+});
+
+test('maximum image and bounded Unicode product fields fit the unchanged multipart action budget', async () => {
+  const form = new FormData();
+  form.set('image', file(new Uint8Array(PRODUCT_IMAGE_LIMITS.maximumBytes)));
+  form.set('name', '🥐'.repeat(PRODUCT_LIMITS.name));
+  form.set('description', '🥐'.repeat(PRODUCT_LIMITS.description));
+  form.set('allergenInfo', '🥐'.repeat(500));
+  form.set('categoryId', crypto.randomUUID());
+  form.set('id', crypto.randomUUID());
+  form.set('expectedUpdatedAt', new Date().toISOString());
+  form.set('priceRsd', '21474836,47');
+  form.set('unitLabel', 'kilogram');
+  form.set('sortOrder', '-1000000');
+  form.set('isActive', 'on');
+  form.set('isAvailable', 'on');
+  const request = new Request('http://localhost:3000/admin/products/new', {
+    method: 'POST',
+    body: form,
+  });
+  assert.match(request.headers.get('content-type')!, /^multipart\/form-data;/);
+  const bytes = (await request.arrayBuffer()).byteLength;
+  // Allow an additional generous 64 KiB for React's action serialization.
+  assert.ok(bytes + 64 * 1024 < 4 * 1024 * 1024);
+  assert.ok(bytes + 64 * 1024 < 4_500_000);
 });

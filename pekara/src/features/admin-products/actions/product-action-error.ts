@@ -3,10 +3,19 @@ import { AppError } from '../../../server/errors/app-error.ts';
 import { safeActionFailure } from '../../../server/errors/safe-action-result.ts';
 import { ProductImageValidationError } from '../../../server/images/validate-product-image.ts';
 import { ProductDomainError } from '../../../server/services/product-mutation.ts';
+import {
+  AuthenticationRequiredError,
+  AuthorizationDeniedError,
+} from '../../../server/auth/authorization.ts';
+import { ProductImageStorageError } from '../../../server/images/blob-storage.ts';
 import type { ProductActionState } from './product-action-state.ts';
 
 export function productActionError(error: unknown): ProductActionState {
   const result = safeActionFailure(error, (cause) => {
+    if (cause instanceof AuthenticationRequiredError)
+      return new AppError({ code: 'AUTHENTICATION_REQUIRED' });
+    if (cause instanceof AuthorizationDeniedError)
+      return new AppError({ code: 'AUTHORIZATION_DENIED' });
     if (cause instanceof ProductImageValidationError)
       return new AppError({
         code: 'VALIDATION_ERROR',
@@ -27,6 +36,14 @@ export function productActionError(error: unknown): ProductActionState {
     return null;
   });
   if (result.ok) throw new Error('Expected safe action failure.');
+  if (
+    !(error instanceof ProductImageStorageError) &&
+    ['INTERNAL_ERROR', 'DATABASE_ERROR'].includes(result.error.code)
+  )
+    console.error('Product mutation failed.', {
+      code: result.error.code,
+      errorType: error instanceof Error ? error.name : 'Unknown',
+    });
   return {
     status: 'error',
     message: result.error.message,
@@ -42,7 +59,8 @@ export function productActionError(error: unknown): ProductActionState {
                   ? { categoryId: error.message }
                   : {}),
           }
-        : error instanceof ProductImageValidationError
+        : error instanceof ProductImageValidationError ||
+            error instanceof ProductImageStorageError
           ? { image: error.message }
           : {},
   };

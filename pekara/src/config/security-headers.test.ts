@@ -21,6 +21,13 @@ test('production CSP restricts executable content and permits required image and
   assert.match(csp, /https:\/\/\*\.public\.blob\.vercel-storage\.com/);
   assert.match(csp, /https:\/\/\*\.ingest\.sentry\.io/);
   assert.match(csp, /upgrade-insecure-requests/);
+  assert.equal(
+    csp
+      .split('; ')
+      .find((d) => d.startsWith('connect-src'))
+      ?.includes('blob.vercel-storage.com'),
+    false,
+  );
 });
 
 test('development-only directives do not leak into production', () => {

@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { connection } from 'next/server';
 
 import { OrderPolling } from '@/features/admin-orders/components/order-polling';
 import { OrderStatusCards } from '@/features/admin-orders/components/order-status-cards';
@@ -16,7 +15,6 @@ export default async function AdminHomePage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  await connection();
   const [dashboard, active] = await Promise.all([
     getAdminDashboard(),
     getActiveAdminOrders(

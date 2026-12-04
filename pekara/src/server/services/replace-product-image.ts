@@ -5,6 +5,26 @@ import type {
   StoredProductImage,
 } from '../images/blob-storage.ts';
 import { vercelBlobStorage } from '../images/blob-storage.ts';
+import { db } from '../../prisma/db.ts';
+
+// Permanent pathnames are server-generated and cannot be reattached by clients.
+// Check legacy/shared references too; a failed check must retain the object.
+export async function deleteUnreferencedProductImage(
+  pathname: string,
+  storage: BlobStorage = vercelBlobStorage,
+): Promise<void> {
+  try {
+    const referenced = await db.orm.public.Product.select('id')
+      .where({ imagePathname: pathname })
+      .first();
+    if (!referenced) await storage.delete(pathname);
+  } catch {
+    console.error(
+      'Product image orphan candidate: reference check or deletion failed; reconcile against product imagePathname references before retrying.',
+      { pathname },
+    );
+  }
+}
 
 export async function replaceProductImage<T>(options: {
   upload: () => Promise<StoredProductImage>;
@@ -19,25 +39,11 @@ export async function replaceProductImage<T>(options: {
   try {
     result = await options.updateDatabase(image);
   } catch (error) {
-    try {
-      await storage.delete(image.pathname);
-    } catch (cleanupError) {
-      console.error('Product image orphan candidate after database failure.', {
-        pathname: image.pathname,
-        cleanupError,
-      });
-    }
+    await deleteUnreferencedProductImage(image.pathname, storage);
     throw error;
   }
   if (result.oldPathname && result.oldPathname !== image.pathname) {
-    try {
-      await storage.delete(result.oldPathname);
-    } catch (cleanupError) {
-      console.error('Old product image orphan candidate after replacement.', {
-        pathname: result.oldPathname,
-        cleanupError,
-      });
-    }
+    await deleteUnreferencedProductImage(result.oldPathname, storage);
   }
   return result.value;
 }

@@ -28,6 +28,32 @@ type UpdateProductInput = ProductMutationInput & {
   image?: StoredProductImage | null;
 };
 
+// Reject already-stale image replacements before spending codec/storage work.
+// The transaction below still checks the version again after upload.
+export async function assertProductImageUpdateVersion(
+  id: string,
+  expectedUpdatedAt: string,
+) {
+  if (
+    !z.string().uuid().safeParse(id).success ||
+    !catalogVersionSchema.safeParse(expectedUpdatedAt).success
+  )
+    throw new ProductDomainError(
+      'VALIDATION_ERROR',
+      'Osvežite podatke proizvoda.',
+    );
+  const current = await db.orm.public.Product.select('updatedAt')
+    .where({ id })
+    .first();
+  if (!current)
+    throw new ProductDomainError('NOT_FOUND', 'Proizvod ne postoji.');
+  if (Date.parse(current.updatedAt) !== Date.parse(expectedUpdatedAt))
+    throw new ProductDomainError(
+      'CONFLICT',
+      'Proizvod je u međuvremenu izmenjen. Osvežite podatke.',
+    );
+}
+
 export async function updateProduct(
   input: UpdateProductInput,
   authorize: () => Promise<unknown> = requireAdmin,

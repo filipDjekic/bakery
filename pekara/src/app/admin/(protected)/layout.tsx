@@ -1,5 +1,4 @@
 import { redirect } from 'next/navigation';
-import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
@@ -21,7 +20,6 @@ type ProtectedAdminLayoutProps = {
 export default async function ProtectedAdminLayout({
   children,
 }: ProtectedAdminLayoutProps) {
-  await connection();
   let user;
 
   try {

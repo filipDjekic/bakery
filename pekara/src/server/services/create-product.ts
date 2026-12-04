@@ -16,6 +16,7 @@ import type {
   StoredProductImage,
 } from '../images/blob-storage.ts';
 import { vercelBlobStorage } from '../images/blob-storage.ts';
+import { deleteUnreferencedProductImage } from './replace-product-image.ts';
 import {
   isProductSlugConflict,
   ProductDomainError,
@@ -108,16 +109,10 @@ export async function createProduct(
     );
   } catch (error) {
     if (input.image) {
-      try {
-        await (dependencies.storage ?? vercelBlobStorage).delete(
-          input.image.pathname,
-        );
-      } catch (cleanupError) {
-        console.error('Product image orphan candidate after create failure.', {
-          pathname: input.image.pathname,
-          cleanupError,
-        });
-      }
+      await deleteUnreferencedProductImage(
+        input.image.pathname,
+        dependencies.storage ?? vercelBlobStorage,
+      );
     }
     if (isProductSlugConflict(error))
       throw new ProductDomainError(

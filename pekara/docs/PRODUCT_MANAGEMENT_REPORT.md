@@ -1,6 +1,6 @@
 # Product management implementation report
 
-Date: 2026-11-27. All database execution described here used the guarded
+Date: 2026-11-27; image architecture updated 2026-12-04. All database execution described here used the guarded
 loopback `pekara_integration_test` database. No production data, deployment or
 live Blob store was modified.
 
@@ -29,8 +29,8 @@ normalize into URL-safe slugs; existing numeric collision suffix allocation is
 retained, with bounded retries and a readable slug field error on exhaustion.
 Renames preserve the stored slug.
 
-Only owned staged uploads can enter product mutations; arbitrary existing image
-URLs are not accepted. Active products require an image and active category.
+Only server-validated multipart image files can enter product mutations; arbitrary
+permanent image URLs and pathnames are not accepted. Active products require an image and active category.
 Unavailable products retain disabled ordering and fresh checkout validation.
 Create success invalidates public catalog tags/paths and redirects with the
 existing flash feedback. Validation/upload/database failures preserve form
@@ -82,57 +82,53 @@ are retained. No public catalog pagination or client catalog request was added.
 Screenshots from the browser suite were visually inspected at 320/375 px public catalog, 1440 px public catalog with many categories, and 1440 px admin product widths. The full existing screenshot/axe sweep
 also exercised 320/360/390/768/1024/1440 px across 13 routes.
 
-## 5. Final image architecture
+## 5. Final image architecture (updated 2026-12-04)
 
-Originals upload browser → PRIVATE Blob staging using short-lived scoped tokens
-issued by an ADMIN-only same-origin route. Tokens enforce formats, 10 MiB,
-ownership, 15-minute expiry and no overwrite; multipart is rejected. The action
-receives only fields/pathnames. The server checks ownership and bounded private
-reads, signatures, MIME agreement and actual Sharp decoding before public
-storage. No original is publicly served.
+An authenticated ADMIN submits product fields and a File together through a
+multipart Next.js Server Action. Authorization and field/version validation
+precede image work. The existing image service validates byte length,
+MIME/signature agreement and strict Sharp decoding, then uploads only optimized
+WebP to one public Blob store. Permanent pathnames are server-generated UUIDs;
+clients cannot attach arbitrary image URLs or storage paths.
 
-Inputs: JPEG/PNG/WebP, 10 MiB, at most 6000 px per side and 24 million decoded
-pixels; animated/corrupt/unsupported input is rejected. Recommended 1200 × 1200,
-minimum recommended 600 × 600. Output: WebP quality 82 within 2000 × 2000,
-preserving aspect/alpha, no upscaling, corrected EXIF orientation and stripped
-metadata/GPS. The decoded-image cache is disabled.
+Inputs: JPEG/PNG/WebP, at most 3 MiB, 6000 px per side and 24 million decoded
+pixels. Animated/corrupt/truncated/unsupported files are rejected. Recommended
+resolution is 1200 ? 1200. Output: WebP quality 82 inside 2000 ? 2000, retaining
+aspect ratio/transparency, correcting EXIF orientation, removing metadata and
+never upscaling. Native decode cache is disabled; decode concurrency and timeout
+remain bounded. The action body budget remains 4 MB with ample multipart room.
 
-New images upload before DB writes. Failed writes clean the new asset; old
-images delete only after successful update/removal. Private staging cleanup runs
-in `finally`; interrupted/abandoned objects older than 24 hours are collected by
-an authenticated hourly job, bounded to 2000 listed objects per invocation.
-Failures log pathname candidates for operator reconciliation. The legacy raw
-file Server Action was removed, reusing the existing server storage service
-behind the staging flow.
+Creation cleans new images after failed writes. Replacement checks the version
+before upload and again in the transaction; failure cleans the replacement,
+and success considers the previous object for cleanup. Removal persists first
+and requires an inactive resulting product. Cleanup checks database references
+before deleting; failures log pathnames for manual reconciliation. Codec and
+storage operations run outside transactions. Existing URLs/pathnames/rendering
+and catalog invalidation are retained; no schema migration is required.
 
-The Server Action body budget stays 4 MB. Direct Blob upload avoids relying on
-Vercel's default 4.5 MB payload budget or its opt-in 20 MiB public beta requiring
-4 GB performance memory. Sources:
-[Function limits](https://vercel.com/docs/functions/limitations),
-[20 MiB beta](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib),
-[supported client uploads](https://vercel.com/docs/vercel-blob/client-upload).
+The form uses local revocable object URLs, standard file selection, cancellation,
+existing-image removal controls and a synchronous submission lock. Expected
+storage/configuration errors return controlled Serbian feedback; transport and
+body-limit rejection preserve the form and release the lock. Unchanged images
+are not uploaded again. See [IMAGE_STORAGE.md](IMAGE_STORAGE.md) for setup and
+recovery and [the image refactoring report](../IMAGE_UPLOAD_REFACTORING_REPORT.md)
+for current verification and removed infrastructure.
 
 ## 6. File inventory
 
-### Created (19)
+### Created in the original catalog update (retained files)
 
 - `PROJECT_PLAN.md`
 - `docs/PRODUCT_MANAGEMENT_REPORT.md`
 - `e2e/catalog-management.spec.ts`
 - `e2e/fixtures/catalog-navigation.ts`
-- `src/app/api/admin/product-images/route.test.ts`
-- `src/app/api/admin/product-images/route.ts`
-- `src/app/api/cron/product-images/route.ts`
 - `src/components/ui/admin-pagination.test.tsx`
 - `src/components/ui/admin-pagination.tsx`
-- `src/features/admin-products/actions/prepare-product-image.ts`
 - `src/features/admin-products/actions/product-actions.test.ts`
 - `src/features/admin-products/components/product-form.test.tsx`
 - `src/features/admin-products/components/product-image-input.tsx`
 - `src/features/catalog/components/category-filter.test.tsx`
 - `src/lib/list-query.test.ts`
-- `src/server/images/staged-product-image.test.ts`
-- `src/server/images/staged-product-image.ts`
 - `src/server/images/validate-product-image.test.ts`
 - `src/server/services/create-product.test.ts`
 
@@ -210,8 +206,8 @@ that test database. No production migration command or db push was run.
 New unit/component coverage includes bounded pagination and controls; URL/size
 changes; measured long-label overflow and many-category dropdowns; Cyrillic
 slugs; exact-price/preserved/repeated product form submission; ADMIN/STAFF/
-anonymous upload authorization; same-origin/token policies; ownership and
-bounded stream reads; staging expiration; valid JPEG/PNG/WebP, >3 MiB input,
+anonymous upload authorization; same-origin/CSRF policies; valid JPEG/PNG/WebP,
+3 MiB input bounds,
 dimensions/pixels/corruption/spoofing/unsupported input; WebP resize/metadata/
 orientation/alpha/no-upscale; DB-failure cleanup; duplicate-slug retry limits;
 and replacement ordering.
@@ -226,7 +222,7 @@ overflow. Existing customer checkout now waits for its actual slot response,
 avoiding a cold-development compile race. Order confirmation explicitly waits
 for a request before querying live data, fixing an observed Next prerender error.
 
-## 9. Executed checks
+## 9. Historical checks from the original catalog update
 
 Completed verification:
 
@@ -257,35 +253,21 @@ was stopped. The final production browser run passed all 25 tests, and the final
 
 ## 10. Remaining unverified operations
 
-No live Blob credentials were used. Actual private/public store access, scoped
-upload roundtrip, provider-side limits, CORS/CSP under hosted origins, live Blob
-delete, scheduled cleanup invocation and Preview/Production cache behavior
-require the documented Preview smoke test. Storage tests use adapters; decoded
-image tests execute the real Sharp codec. No real emails were sent. No deployment
-was attempted. Existing format debt is outside this change.
+No live Blob credentials were used. Actual public-store credentials, hosted
+multipart limits, live upload/delete and Preview/Production cache behavior
+require the Preview smoke test in IMAGE_STORAGE.md. Codec tests use real Sharp;
+storage tests use adapters. No real email, deployment or production mutation was
+performed. Current automated results are in
+[IMAGE_UPLOAD_REFACTORING_REPORT.md](../IMAGE_UPLOAD_REFACTORING_REPORT.md).
 
-## 11. Decisions and reasoning
+## 11. Decisions and deployment requirements
 
-Preserve Prisma Next and service transactions instead of introducing another
-repository/ORM layer. Use database offsets at the current scale. Preserve
-existing working unique suffix allocation and slug immutability. Reuse the
-existing safe storage/replacement services, adding private staging rather than
-sending 10 MiB through a small Function payload budget. Sharp is the sole new
-runtime dependency, needed for authoritative decode, safe pixel limits,
-orientation, metadata stripping and optimization. Use a native accessible
-select because no Radix/shadcn select dependency currently exists; retain chips
-where labels fit. Reuse polling with route refresh instead of new infrastructure.
-
-## 12. Deployment requirements
-
-Set server-only `BLOB_STAGING_READ_WRITE_TOKEN` for a separate PRIVATE store in
-both Production and Preview, alongside each environment's PUBLIC
-`BLOB_READ_WRITE_TOKEN`. `BLOB_ENABLED=true` now validates both. Never prefix
-these secrets with NEXT_PUBLIC. Keep origins correctly configured and retain
-`CRON_SECRET` for the new hourly `/api/cron/product-images` schedule. Preview
-scheduling must be exercised manually/externally if not supplied by the host.
-Production and Preview must use independent databases and stores. Install from
-the updated lockfile including Sharp's platform package. No larger Function
-payload flag, memory-tier change, schema migration or destructive reset is
-required for this change. Complete the hosted smoke checks before enabling
-uploads for real administrators.
+Keep the Next.js modular monolith, current Prisma services, stable slugs,
+transactional locks, optimistic versions and database pagination. Reuse the
+existing Sharp and server Blob dependency without new packages. Images now use
+one public store with server-only BLOB_READ_WRITE_TOKEN and BLOB_ENABLED=true.
+No extra image schedule, payload flag, memory-tier increase or schema change is
+needed. Existing local environment values and unrelated integrations are retained.
+Production/Preview remain isolated. CRON_SECRET is still required for scheduled
+late-order processing. Follow IMAGE_STORAGE.md to retire the former private
+store manually after release verification and retirement of older deployments.

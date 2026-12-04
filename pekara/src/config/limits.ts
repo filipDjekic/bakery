@@ -32,15 +32,14 @@ export const PRODUCT_LIMITS = {
 } as const;
 
 export const PRODUCT_IMAGE_LIMITS = {
-  maximumBytes: 10 * 1024 * 1024,
+  maximumBytes: 3 * 1024 * 1024,
+  recommendedDimension: 1200,
   maximumDimension: 6000,
   maximumPixels: 24_000_000,
   maximumConcurrentDecodes: 2,
   processingTimeoutSeconds: 10,
   outputDimension: 2000,
   quality: 82,
-  stagingLifetimeMs: 24 * 60 * 60 * 1000,
-  uploadTokenLifetimeMs: 15 * 60 * 1000,
   allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
 } as const;
 

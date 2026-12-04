@@ -12,20 +12,15 @@ import { createProduct } from '../../../server/services/create-product.ts';
 import { productActionError } from './product-action-error.ts';
 import type { ProductActionState } from './product-action-state.ts';
 import { productValuesFromFormData } from './product-form-values.ts';
-import {
-  deleteStagedImage,
-  storeStagedProductImage,
-} from '../../../server/images/staged-product-image.ts';
+import { storeProductImage } from '../../../server/images/upload-product-image.ts';
+import { productImageFile } from '../../../server/images/validate-product-image.ts';
 
 export async function createProductAction(
   _previous: ProductActionState,
   formData: FormData,
 ): Promise<ProductActionState> {
-  let image = null;
-  let userId: string | undefined;
-  const stagedPath = String(formData.get('stagedImage') ?? '');
   try {
-    userId = (await requireAdmin()).id;
+    await requireAdmin();
     const values = productValuesFromFormData(formData);
     const validation = productMutationSchema.safeParse(values);
     if (!validation.success)
@@ -34,8 +29,14 @@ export async function createProductAction(
         'Proverite podatke proizvoda.',
         validation.error.issues,
       );
-    image = stagedPath
-      ? await storeStagedProductImage(stagedPath, userId)
+    const file = productImageFile(formData);
+    if (validation.data.isActive && !file)
+      throw new ProductDomainError(
+        'IMAGE_REQUIRED',
+        'Aktivan proizvod mora imati sliku.',
+      );
+    const image = file
+      ? await storeProductImage(file, { authorize: async () => undefined })
       : null;
     await createProduct(
       { ...values, image },
@@ -45,8 +46,6 @@ export async function createProductAction(
     await setSuccessFlash('Proizvod je uspešno kreiran.');
   } catch (error) {
     return productActionError(error);
-  } finally {
-    if (stagedPath && userId) await deleteStagedImage(stagedPath, userId);
   }
   redirect('/admin/products');
 }

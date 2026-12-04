@@ -5,6 +5,12 @@ import { securityHeaders } from './src/config/security-headers.ts';
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // Browser tests must not contend with an open IDE development server's lock.
+  distDir:
+    process.env.NODE_ENV === 'development' &&
+    process.env.E2E_ISOLATED_DEV === 'true'
+      ? '.next-e2e'
+      : '.next',
   poweredByHeader: false,
   // A literal public flag lets the production bundler remove disabled client
   // telemetry, including error-boundary imports, without changing enabled SDKs.
@@ -14,8 +20,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: {
-      // Only product metadata/pathnames cross this boundary; originals upload
-      // directly to private Blob storage (10 MiB), outside Function payload limits.
+      // A 3 MiB image leaves room for multipart framing and bounded product fields.
       bodySizeLimit: '4mb',
     },
   },

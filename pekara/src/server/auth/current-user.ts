@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { headers } from 'next/headers.js';
+import { connection } from 'next/server';
 import { cache } from 'react';
 import { auth } from './auth.ts';
 import { authPrisma } from './prisma.ts';
@@ -24,7 +25,12 @@ type CurrentUserDependencies = {
 };
 
 const defaultDependencies: CurrentUserDependencies = {
-  getSession: async () => auth.api.getSession({ headers: await headers() }),
+  getSession: async () => {
+    // Layouts and pages can prerender independently. Establish the request
+    // boundary here, before Better Auth can read the clock or resolve a session.
+    await connection();
+    return auth.api.getSession({ headers: await headers() });
+  },
   findUser: (id) =>
     authPrisma.user.findUnique({
       where: { id },

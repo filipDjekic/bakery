@@ -67,6 +67,15 @@ Detaljna merenja i komande: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the application boundaries and
 [PRODUCT_MANAGEMENT_REPORT.md](docs/PRODUCT_MANAGEMENT_REPORT.md) for product
 creation, image processing, admin pagination and the responsive catalog, and
-[IMAGE_STORAGE.md](docs/IMAGE_STORAGE.md) for the separate private staging store
-required when image uploads are enabled. Verification evidence is recorded in
-[PRODUCT_MANAGEMENT_REPORT.md](docs/PRODUCT_MANAGEMENT_REPORT.md).
+[IMAGE_STORAGE.md](docs/IMAGE_STORAGE.md) for the single public Blob store.
+Images (JPEG/PNG/WebP, at most 3 MiB) travel in multipart Server Actions and are
+validated/optimized by Sharp before public upload. Set only `BLOB_ENABLED=true`
+and server-only `BLOB_READ_WRITE_TOKEN` to enable uploads; existing images remain
+readable when uploads are disabled. No schema migration is required.
+Current verification evidence: [IMAGE_UPLOAD_REFACTORING_REPORT.md](IMAGE_UPLOAD_REFACTORING_REPORT.md).
+
+Authentication/prerendering and image-preview follow-up:
+[RUNTIME_FIXES_REPORT.md](RUNTIME_FIXES_REPORT.md).
+Development E2E servers use `.next-e2e` and accept `E2E_PORT` to coexist with an
+open IDE server. Production E2E servers use the normal `.next` build. Set
+`E2E_EXTERNAL_SERVER=true` only when the isolated test server is already running.

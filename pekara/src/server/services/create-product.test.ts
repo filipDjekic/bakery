@@ -1,6 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
 const transaction = vi.hoisted(() => vi.fn());
-vi.mock('../../prisma/db.ts', () => ({ db: { transaction } }));
+vi.mock('../../prisma/db.ts', () => ({
+  db: {
+    transaction,
+    orm: {
+      public: {
+        Product: {
+          select: () => ({ where: () => ({ first: async () => null }) }),
+        },
+      },
+    },
+  },
+}));
 import { createProduct } from './create-product';
 import { ProductDomainError } from './product-mutation';
 const image = {

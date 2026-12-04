@@ -7,6 +7,23 @@ and release gates for eventually removing a client are in
 
 The application remains one Next.js monolith with PostgreSQL. Route handlers own HTTP parsing/status/correlation; authorized Server Actions own staff mutation entry points; services own rules/transactions; queries produce UI read models. DB/secret-bearing entry points are server-only. Integer minor units and historical order snapshots remain authoritative.
 
+Authentication establishes `await connection()` in the shared default session
+loader before Better Auth executes. Layouts and pages can render independently,
+so a request boundary in the protected layout alone cannot protect page queries
+from prerendering. React `cache()` deduplicates only the current server render;
+each subsequent request validates the database session and reloads the current
+role and active flag. Injected dependencies bypass Next request APIs and remain
+uncached. Public content keeps its existing `use cache` lifetimes and tags; live
+opening hours and the footer clock stay inside the public Suspense boundary.
+
+The Prisma 7 auth adapter's PostgreSQL connections use startup `TimeZone=UTC`,
+appended after any existing URL options. Its offsetless DateTime serialization
+and offset-stripping reads otherwise shift actual `timestamptz` instants on a
+non-UTC database. Raw PostgreSQL/Prisma interoperability and expired-session
+browser regressions cover this boundary. Existing stored timestamps are not
+rewritten; authorization respects their actual instants. Restart long-running
+development servers after changing connection configuration.
+
 ## Two clients, one migration owner
 
 `src/prisma/contract.prisma` (Prisma8.0.0-rc.9) is the sole physical schema owner, including auth tables. It emits contract.json/d.ts and the migration graph. `prisma/schema.prisma` is only the Better Auth adapter projection. Its generated Prisma7.10.0 client is committed under src/generated/prisma. DateTime maps to timestamptz string columns; auth role String maps to the contract's text enum. Both clients read/write the same database, but transactions are never composed across clients.
@@ -42,7 +59,13 @@ Checkout validates the current clock after waiting for input locks. The browser 
 
 # Product/catalog update (2026-11-27)
 
-The detailed reference for product mutations, private image staging, Sharp
+The detailed reference for product mutations, server-side multipart uploads, Sharp
 optimization, PostgreSQL pagination and responsive category navigation is
 [PRODUCT_MANAGEMENT_REPORT.md](PRODUCT_MANAGEMENT_REPORT.md). Existing service, auth and Prisma contract
 boundaries are retained; no database migration is required by this update.
+
+Product images use one public Blob store: ADMIN Server Action → field/version
+validation → bounded Sharp validation/optimization → public WebP upload → DB
+references. Codec/storage work is outside transactions. Failed writes clean new
+images; old images are cleaned after persistence only when unreferenced. See
+[IMAGE_STORAGE.md](IMAGE_STORAGE.md) and the [refactoring report](../IMAGE_UPLOAD_REFACTORING_REPORT.md).

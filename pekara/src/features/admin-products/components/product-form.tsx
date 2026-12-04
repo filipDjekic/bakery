@@ -1,9 +1,7 @@
 'use client';
 import { usePreservedFormAction } from '@/lib/use-preserved-form-action';
 
-import { upload } from '@vercel/blob/client';
 import { ProductImageInput } from './product-image-input';
-import { prepareProductImage } from '../actions/prepare-product-image';
 import { productValuesFromFormData } from '../actions/product-form-values';
 import { productMutationSchema } from '@/validation/product';
 import { fieldErrors } from '@/lib/field-errors';
@@ -13,7 +11,7 @@ import { slugCandidate } from '@/lib/slug';
 import { SALE_UNITS } from '@/config/sale-units';
 import { formatRsdInput } from '@/lib/price-input';
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { unstable_rethrow, useRouter } from 'next/navigation';
 
 import type {
   AdminCategoryOption,
@@ -32,7 +30,6 @@ export function ProductForm({ categories, product }: ProductFormProps) {
   const router = useRouter();
   const [name, setName] = useState(product?.name ?? '');
   const [active, setActive] = useState(product?.isActive ?? true);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const action = product ? updateProductAction : createProductAction;
   const [state, formAction, pending] = usePreservedFormAction(
     async (previous, data) => {
@@ -46,44 +43,37 @@ export function ProductForm({ categories, product }: ProductFormProps) {
           fieldErrors: fieldErrors(parsed.error.issues),
         };
       const file = data.get('image');
+      // Do not serialize the browser's empty file-input placeholder as a Blob.
+      if (file instanceof File && !file.size && !file.name)
+        data.delete('image');
       if (file instanceof File && file.size) {
-        if (
-          file.size > PRODUCT_IMAGE_LIMITS.maximumBytes ||
-          !PRODUCT_IMAGE_LIMITS.allowedMimeTypes.some(
-            (mime) => mime === file.type,
-          )
-        )
+        const imageError =
+          file.size > PRODUCT_IMAGE_LIMITS.maximumBytes
+            ? 'Slika može imati najviše 3 MiB.'
+            : !PRODUCT_IMAGE_LIMITS.allowedMimeTypes.some(
+                  (mime) => mime === file.type,
+                )
+              ? 'Podržani formati su JPEG, PNG i WebP.'
+              : null;
+        if (imageError)
           return {
             status: 'error' as const,
-            message: 'Izaberite JPEG, PNG ili WebP do 10 MiB.',
-            fieldErrors: { image: 'Izaberite JPEG, PNG ili WebP do 10 MiB.' },
+            message: imageError,
+            fieldErrors: { image: imageError },
           };
-        setUploadProgress(0);
-        try {
-          const pathname = await prepareProductImage();
-          await upload(pathname, file, {
-            access: 'private',
-            handleUploadUrl: '/api/admin/product-images',
-            contentType: file.type,
-            multipart: false,
-            onUploadProgress: (event) =>
-              setUploadProgress(Math.round(event.percentage)),
-          });
-          data.set('stagedImage', pathname);
-        } catch {
-          return {
-            status: 'error' as const,
-            message: 'Otpremanje slike nije uspelo. Pokušajte ponovo.',
-            fieldErrors: {
-              image: 'Otpremanje slike nije uspelo. Pokušajte ponovo.',
-            },
-          };
-        } finally {
-          setUploadProgress(null);
-        }
       }
-      data.delete('image');
-      return action(previous, data);
+      try {
+        return await action(previous, data);
+      } catch (error) {
+        unstable_rethrow(error);
+        // Transport/body-limit failures happen before the Server Action runs.
+        // A lost response can also follow a committed mutation: avoid blind retries.
+        return {
+          status: 'error' as const,
+          message:
+            'Zahtev nije uspeo. Slika može imati najviše 3 MiB. Osvežite stranicu i proverite da li je proizvod sačuvan pre ponovnog pokušaja.',
+        };
+      }
     },
     initialProductActionState,
     product ? undefined : 'Proizvod je kreiran.',
@@ -106,6 +96,8 @@ export function ProductForm({ categories, product }: ProductFormProps) {
   return (
     <form
       onSubmit={formAction}
+      method="post"
+      encType="multipart/form-data"
       className="border-border bg-surface max-w-4xl space-y-5 rounded-xl border p-4 sm:p-6"
     >
       {product ? <input type="hidden" name="id" value={product.id} /> : null}
@@ -311,17 +303,6 @@ export function ProductForm({ categories, product }: ProductFormProps) {
         error={error('image')}
         pending={pending}
       />
-      {uploadProgress !== null ? (
-        <div role="status" className="space-y-1 text-sm">
-          <p>Otpremanje slike: {uploadProgress}%</p>
-          <progress
-            aria-label="Otpremanje slike"
-            value={uploadProgress}
-            max={100}
-            className="w-full"
-          />
-        </div>
-      ) : null}
       <div className="flex flex-wrap gap-6">
         <label className="flex items-center gap-2">
           <Input

@@ -34,7 +34,11 @@ export function ProductImageInput({
           (mime) => mime === file.type,
         ))
     ) {
-      setLocalError('Izaberite JPEG, PNG ili WebP do 10 MiB.');
+      setLocalError(
+        file.size > PRODUCT_IMAGE_LIMITS.maximumBytes
+          ? 'Slika može imati najviše 3 MiB.'
+          : 'Podržani formati su JPEG, PNG i WebP.',
+      );
       if (input.current) input.current.value = '';
       setPreview(null);
       return;
@@ -75,9 +79,11 @@ export function ProductImageInput({
           onChange={(event) => select(event.target.files?.[0])}
         />
         <span id="image-help" className="text-muted block text-sm">
-          Izaberite ili prevucite JPEG, PNG ili WebP do 10 MiB. Preporuka: 1200
-          × 1200 (najmanje 600 × 600); najviše 6000 px po strani i 24 miliona
-          piksela.
+          Izaberite ili prevucite JPEG, PNG ili WebP do 3 MiB. Preporuka:{' '}
+          {PRODUCT_IMAGE_LIMITS.recommendedDimension}
+          {' × '}
+          {PRODUCT_IMAGE_LIMITS.recommendedDimension}; najviše 6000 px po strani
+          i 24 miliona piksela.
         </span>
       </label>
       <span
@@ -88,15 +94,16 @@ export function ProductImageInput({
         {localError || error}
       </span>
       {displayed ? (
-        <Image
-          unoptimized={Boolean(preview)}
-          src={displayed}
-          width={320}
-          height={240}
-          sizes="(max-width: 640px) 100vw, 320px"
-          alt="Pregled slike proizvoda"
-          className="h-auto max-h-60 w-auto max-w-full rounded-xl object-contain"
-        />
+        <div className="relative aspect-[4/3] w-full max-w-80">
+          <Image
+            unoptimized={Boolean(preview)}
+            src={displayed}
+            fill
+            sizes="(max-width: 320px) 100vw, 320px"
+            alt="Pregled slike proizvoda"
+            className="rounded-xl object-contain"
+          />
+        </div>
       ) : null}
       {preview ? (
         <button

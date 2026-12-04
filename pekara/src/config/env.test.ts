@@ -12,7 +12,6 @@ const productionEnvironment = {
   RATE_LIMIT_HMAC_SECRET: 'b'.repeat(32),
   CRON_SECRET: 'e'.repeat(32),
   BLOB_READ_WRITE_TOKEN: 'c'.repeat(32),
-  BLOB_STAGING_READ_WRITE_TOKEN: 's'.repeat(32),
   RESEND_API_KEY: 're_'.padEnd(32, 'd'),
   EMAIL_FROM: 'Pekara <porudzbine@pekara.example.test>',
   SENTRY_DSN: 'https://public@example.test/1',
@@ -92,4 +91,26 @@ it('returns structured configuration errors for malformed URLs', () => {
       expect(error).toHaveProperty('issues');
     }
   }
+});
+
+it('requires only the public token when Blob is enabled and preserves strict preflight', () => {
+  expect(
+    parseServerEnvironment({ ...productionEnvironment, BLOB_ENABLED: 'true' })
+      .BLOB_ENABLED,
+  ).toBe('true');
+  for (const token of [undefined, '', ' padded '])
+    expect(() =>
+      parseServerEnvironment({
+        ...productionEnvironment,
+        BLOB_ENABLED: 'true',
+        BLOB_READ_WRITE_TOKEN: token,
+      }),
+    ).toThrow();
+  expect(
+    parseServerEnvironment({
+      ...productionEnvironment,
+      BLOB_ENABLED: 'false',
+      BLOB_READ_WRITE_TOKEN: undefined,
+    }).BLOB_ENABLED,
+  ).toBe('false');
 });

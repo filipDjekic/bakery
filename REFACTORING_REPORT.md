@@ -136,7 +136,7 @@ copies to one; staff/cron notification eligibility now has one policy source.
 
 ## Image security and resource bounds
 
-JPEG, PNG and WebP inputs remain supported with MIME/content agreement, a 10 MiB
+JPEG, PNG and WebP inputs remain supported with MIME/content agreement, a 3 MiB
 input limit, 6000 px per side and 24 million decoded pixels. Actual byte length,
 format and channels are bounded before decode/output. Strict warning failures,
 no decoded-image cache, orientation correction, stripped metadata and the
@@ -146,8 +146,9 @@ feedback when busy. These limits bound work per runtime; they are not an OS-leve
 process memory cap or a fleet-wide concurrency limit.
 
 Authorization still precedes reads/uploads. Blob pathname generation, public
-storage, private staging ownership/cleanup, failed-database cleanup and deletion
-of the old image only after the winning write remain unchanged. Tests use the
+storage, failed-database cleanup and deletion of unreferenced old images only
+after the winning write are retained. The image flow was simplified to one public
+store and multipart Server Actions; see [the current image report](pekara/IMAGE_UPLOAD_REFACTORING_REPORT.md). Tests use the
 real Sharp codecs and controlled storage/provider boundaries. Constructor safety
 options follow [Sharp's documentation](https://sharp.pixelplumbing.com/api-constructor/).
 
@@ -308,7 +309,6 @@ pekara/docs/ARCHITECTURE.md
 pekara/docs/PERFORMANCE.md
 pekara/package.json
 pekara/playwright.config.ts
-pekara/src/app/api/admin/product-images/route.test.ts
 pekara/src/app/api/cron/late-orders/route.ts
 pekara/src/config/limits.ts
 pekara/src/features/admin-products/actions/create-product.ts

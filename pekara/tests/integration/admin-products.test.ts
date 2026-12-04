@@ -12,8 +12,16 @@ import type {
 } from '../../src/server/images/blob-storage.ts';
 import { createProduct } from '../../src/server/services/create-product.ts';
 import { ProductDomainError } from '../../src/server/services/product-mutation.ts';
-import { replaceProductImage } from '../../src/server/services/replace-product-image.ts';
-import { updateProduct } from '../../src/server/services/update-product.ts';
+import {
+  deleteUnreferencedProductImage,
+  replaceProductImage,
+} from '../../src/server/services/replace-product-image.ts';
+import {
+  assertProductImageUpdateVersion,
+  updateProduct,
+} from '../../src/server/services/update-product.ts';
+import { storeProductImage } from '../../src/server/images/upload-product-image.ts';
+import sharp from 'sharp';
 import { toggleProduct } from '../../src/server/services/toggle-product.ts';
 import { updateCategory } from '../../src/server/services/categories.ts';
 import { createIntegrationPool } from '../helpers/db.ts';
@@ -170,6 +178,7 @@ test('rejects inactive categories, duplicate slugs and active products without i
         input({
           slug: `inactive-target-${run}`,
           categoryId: inactiveCategoryId,
+          image: { ...image, pathname: `products/${crypto.randomUUID()}.webp` },
         }),
         { authorize, storage: cleanupStorage },
       ),
@@ -191,7 +200,8 @@ test('rejects inactive categories, duplicate slugs and active products without i
   );
   productIds.push(duplicate.id);
   assert.equal(duplicate.slug, `product-${run}-2`);
-  assert.deepEqual(deleted, [image.pathname]);
+  assert.equal(deleted.length, 1);
+  assert.notEqual(deleted[0], image.pathname);
 });
 
 test('updates price without changing slug or historical order item snapshots', async () => {
@@ -379,7 +389,10 @@ test('simultaneous product edits and quick toggles reject stale versions', async
 });
 test('concurrent image replacements keep the winning reference and clean the losing upload', async () => {
   const product = await createProduct(
-    input({ name: `Concurrent ${crypto.randomUUID()}` }),
+    input({
+      name: `Concurrent ${crypto.randomUUID()}`,
+      image: { ...image, pathname: `products/${crypto.randomUUID()}.webp` },
+    }),
     { authorize },
   );
   productIds.push(product.id);
@@ -429,6 +442,113 @@ test('concurrent image replacements keep the winning reference and clean the los
       images.find((image) => image.pathname !== saved.imagePathname)!.pathname,
     ),
   );
+});
+
+test('server-side image pipeline persists optimized references, preserves unchanged images and removes only unreferenced objects', async () => {
+  const objects = new Set<string>();
+  const deleted: string[] = [];
+  const storage: BlobStorage = {
+    async upload(pathname, bytes, contentType) {
+      assert.equal(contentType, 'image/webp');
+      assert.equal((await sharp(bytes).metadata()).format, 'webp');
+      objects.add(pathname);
+      return {
+        pathname,
+        url: `https://test.public.blob.vercel-storage.com/${pathname}`,
+      };
+    },
+    async delete(pathname) {
+      objects.delete(pathname);
+      deleted.push(pathname);
+    },
+  };
+  const bytes = await sharp({
+    create: {
+      width: 80,
+      height: 40,
+      channels: 4,
+      background: { r: 20, g: 30, b: 40, alpha: 0.5 },
+    },
+  })
+    .png()
+    .toBuffer();
+  const upload = () =>
+    storeProductImage(
+      new File([bytes], 'original.png', { type: 'image/png' }),
+      { authorize, storage },
+    );
+  const first = await upload();
+  const created = await createProduct(
+    input({ name: `Pipeline ${crypto.randomUUID()}`, image: first }),
+    { authorize, storage },
+  );
+  productIds.push(created.id);
+  const row = () => db.orm.public.Product.where({ id: created.id }).first();
+  let current = (await row())!;
+  assert.equal(current.imageUrl, first.url);
+  assert.equal(current.imagePathname, first.pathname);
+  assert.equal(current.imageWidth, 80);
+  await deleteUnreferencedProductImage(first.pathname, storage);
+  assert.equal(deleted.length, 0);
+  await updateProduct(
+    {
+      ...input(),
+      id: created.id,
+      image: undefined,
+      priceMinor: 99,
+      expectedUpdatedAt: current.updatedAt,
+    },
+    authorize,
+  );
+  current = (await row())!;
+  assert.equal(current.imageUrl, first.url);
+  assert.equal(current.imagePathname, first.pathname);
+  await assert.rejects(
+    assertProductImageUpdateVersion(created.id, new Date(0).toISOString()),
+    (e) => e instanceof ProductDomainError && e.code === 'CONFLICT',
+  );
+  await assertProductImageUpdateVersion(created.id, current.updatedAt);
+  await replaceProductImage({
+    upload,
+    storage,
+    updateDatabase: async (image) => {
+      const value = await updateProduct(
+        {
+          ...input(),
+          id: created.id,
+          expectedUpdatedAt: current.updatedAt,
+          image,
+        },
+        authorize,
+      );
+      return { value, oldPathname: value.oldImagePathname };
+    },
+  });
+  assert.equal(objects.has(first.pathname), false);
+  current = (await row())!;
+  assert.ok(objects.has(current.imagePathname!));
+  const removed = await updateProduct(
+    {
+      ...input(),
+      id: created.id,
+      expectedUpdatedAt: current.updatedAt,
+      image: null,
+      isActive: false,
+    },
+    authorize,
+  );
+  await deleteUnreferencedProductImage(removed.oldImagePathname!, storage);
+  assert.equal((await row())!.imageUrl, null);
+  assert.equal(objects.size, 0);
+  const failed = await upload();
+  await assert.rejects(
+    createProduct(input({ categoryId: crypto.randomUUID(), image: failed }), {
+      authorize,
+      storage,
+    }),
+    ProductDomainError,
+  );
+  assert.equal(objects.has(failed.pathname), false);
 });
 test('category version conflicts and deactivation serialize against product activation', async () => {
   const product = await createProduct(
